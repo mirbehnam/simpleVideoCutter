@@ -141,10 +141,14 @@
       destPreview.textContent = customSavePath;
       return;
     }
-    const suffix = inputSuffix.value || '_cut';
+    let suffix = (inputSuffix.value || '').trim();
+    if (!suffix) suffix = '_cut';
+    if (!suffix.startsWith('_') && !suffix.startsWith('-')) {
+      suffix = '_' + suffix;
+    }
     const dotIdx = currentFileName.lastIndexOf('.');
     const stem = dotIdx !== -1 ? currentFileName.substring(0, dotIdx) : currentFileName;
-    const ext = dotIdx !== -1 ? currentFileName.substring(dotIdx) : '';
+    const ext = dotIdx !== -1 ? currentFileName.substring(dotIdx) : '.mp4';
     const suggestedName = stem + suffix + ext;
     const dir = currentFileDir ? currentFileDir + '\\' : '';
     destPreview.textContent = dir + suggestedName;
@@ -728,10 +732,16 @@
         progressPercent.textContent = `${pct}%`;
         if (data.status) progressStatusText.textContent = data.status;
       } else if (data.action === 'cut_complete') {
-        exportProgressBox.classList.add('hidden');
-        exportSuccessBox.classList.remove('hidden');
-        lastExportedPath = data.outputPath;
-        successPathText.textContent = data.outputPath;
+        progressBarFill.style.width = '100%';
+        progressPercent.textContent = '100%';
+        progressStatusText.textContent = 'برش ویدیو با موفقیت کامل شد!';
+        setTimeout(() => {
+          exportProgressBox.classList.add('hidden');
+          exportSuccessBox.classList.remove('hidden');
+          lastExportedPath = data.outputPath;
+          successPathText.textContent = data.outputPath;
+          exportSuccessBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }, 250);
       } else if (data.action === 'cut_error') {
         exportProgressBox.classList.add('hidden');
         alert('خطا در انجام برش ویدیو:\n' + (data.error || 'Unknown error'));

@@ -8,6 +8,8 @@
 #include <iostream>
 #include <string>
 #include <sstream>
+#include <mutex>
+#include <vector>
 
 #include "WebView2.h"
 #include "CutterBackend.h"
@@ -60,10 +62,18 @@ static std::string Utf16ToUtf8(const std::wstring& wstr) {
     return str;
 }
 
+#define WM_APP_DISPATCH_JSON (WM_APP + 42)
+
+static std::mutex g_msgLock;
+static std::vector<std::string> g_pendingJsonMessages;
+
 static void PostJsonToWebview(const std::string& jsonStr) {
-    if (g_webview) {
-        std::wstring wJson = Utf8ToUtf16(jsonStr);
-        g_webview->PostWebMessageAsJson(wJson.c_str());
+    {
+        std::lock_guard<std::mutex> lock(g_msgLock);
+        g_pendingJsonMessages.push_back(jsonStr);
+    }
+    if (g_hWnd) {
+        PostMessageW(g_hWnd, WM_APP_DISPATCH_JSON, 0, 0);
     }
 }
 
@@ -146,6 +156,21 @@ static void HandleWebMessage(const std::wstring& messageRaw) {
 // Window Procedure
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
+    case WM_APP_DISPATCH_JSON: {
+        std::vector<std::string> msgs;
+        {
+            std::lock_guard<std::mutex> lock(g_msgLock);
+            msgs.swap(g_pendingJsonMessages);
+        }
+        for (const auto& jsonStr : msgs) {
+            if (g_webview) {
+                std::wstring wJson = Utf8ToUtf16(jsonStr);
+                g_webview->PostWebMessageAsJson(wJson.c_str());
+            }
+        }
+        break;
+    }
+
     case WM_SIZE:
         if (g_controller != nullptr) {
             RECT bounds;
