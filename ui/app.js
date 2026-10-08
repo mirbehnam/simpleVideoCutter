@@ -628,16 +628,11 @@
       return;
     }
 
-    const cutModeSelect = document.getElementById('selectCutMode');
-    const cutMode = cutModeSelect ? cutModeSelect.value : 'exact';
-
     exportSuccessBox.classList.add('hidden');
     exportProgressBox.classList.remove('hidden');
     progressBarFill.style.width = '0%';
     progressPercent.textContent = '0%';
-    progressStatusText.textContent = cutMode === 'exact' 
-      ? 'در حال برش دقیق فریم به فریم (Exact Frame Cut)...'
-      : 'در حال کپی سریع جریان ویدیو (Keyframe Stream Copy)...';
+    progressStatusText.textContent = 'در حال برش دقیق فریم به فریم ویدیو...';
 
     postToCpp({
       action: 'cut_video',
@@ -645,8 +640,7 @@
       startTime: startSec,
       endTime: endSec,
       suffix: inputSuffix.value || '_cut',
-      customOutputPath: customSavePath,
-      cutMode: cutMode
+      customOutputPath: customSavePath
     });
   });
 

@@ -11,7 +11,6 @@ struct CutRequest {
     double endTime = 0.0;
     std::wstring suffix = L"_cut";
     std::wstring customOutputPath;
-    bool exactCut = true;
 };
 
 struct CutProgress {
