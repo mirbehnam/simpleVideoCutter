@@ -628,11 +628,16 @@
       return;
     }
 
+    const cutModeSelect = document.getElementById('selectCutMode');
+    const cutMode = cutModeSelect ? cutModeSelect.value : 'exact';
+
     exportSuccessBox.classList.add('hidden');
     exportProgressBox.classList.remove('hidden');
     progressBarFill.style.width = '0%';
     progressPercent.textContent = '0%';
-    progressStatusText.textContent = 'در حال آماده‌سازی و برش جریان ویدیو (بدون انکود)...';
+    progressStatusText.textContent = cutMode === 'exact' 
+      ? 'در حال برش دقیق فریم به فریم (Exact Frame Cut)...'
+      : 'در حال کپی سریع جریان ویدیو (Keyframe Stream Copy)...';
 
     postToCpp({
       action: 'cut_video',
@@ -640,7 +645,8 @@
       startTime: startSec,
       endTime: endSec,
       suffix: inputSuffix.value || '_cut',
-      customOutputPath: customSavePath
+      customOutputPath: customSavePath,
+      cutMode: cutMode
     });
   });
 

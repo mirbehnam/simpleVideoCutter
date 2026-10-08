@@ -113,6 +113,8 @@ static void HandleWebMessage(const std::wstring& messageRaw) {
         req.suffix = sfx.empty() ? L"_cut" : Utf8ToUtf16(sfx);
         std::string customOut = JsonHelper::getString(msg, "customOutputPath");
         req.customOutputPath = customOut.empty() ? L"" : Utf8ToUtf16(customOut);
+        std::string mode = JsonHelper::getString(msg, "cutMode");
+        req.exactCut = (mode != "keyframe");
 
         g_cutter.StartLosslessCut(
             req,

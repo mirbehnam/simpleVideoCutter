@@ -227,14 +227,26 @@ bool CutterBackend::StartLosslessCut(
 
     // Run cutting in dedicated background worker thread
     std::thread([this, request, finalOutput, startSec, duration, onProgress, onComplete]() {
-        // Build FFmpeg command for ultra-fast lossless stream copy:
-        // -ss <start> -i <input> -t <duration> -c copy -avoid_negative_ts make_zero -y <output>
         std::wostringstream cmd;
-        cmd << L"\"" << m_ffmpegPath << L"\" -hide_banner -v error -stats -ss "
-            << std::fixed << std::setprecision(3) << startSec
-            << L" -i \"" << request.inputPath << L"\" -t "
-            << std::fixed << std::setprecision(3) << duration
-            << L" -c copy -avoid_negative_ts make_zero -y \"" << finalOutput << L"\"";
+        if (request.exactCut) {
+            // Frame-Accurate Cut: cuts at the EXACT specified millisecond
+            // -i <input> -ss <start> -t <duration> -c:v libx264 -crf 18 -preset ultrafast -c:a copy -avoid_negative_ts make_zero -y <output>
+            cmd << L"\"" << m_ffmpegPath << L"\" -hide_banner -v error -stats -i \""
+                << request.inputPath << L"\" -ss "
+                << std::fixed << std::setprecision(3) << startSec
+                << L" -t "
+                << std::fixed << std::setprecision(3) << duration
+                << L" -c:v libx264 -crf 18 -preset ultrafast -c:a copy -avoid_negative_ts make_zero -y \""
+                << finalOutput << L"\"";
+        } else {
+            // Fast Keyframe Stream Copy:
+            // -ss <start> -i <input> -t <duration> -c copy -avoid_negative_ts make_zero -y <output>
+            cmd << L"\"" << m_ffmpegPath << L"\" -hide_banner -v error -stats -ss "
+                << std::fixed << std::setprecision(3) << startSec
+                << L" -i \"" << request.inputPath << L"\" -t "
+                << std::fixed << std::setprecision(3) << duration
+                << L" -c copy -avoid_negative_ts make_zero -y \"" << finalOutput << L"\"";
+        }
 
         std::wstring cmdLine = cmd.str();
 

@@ -900,6 +900,24 @@ body {
   gap: 10px;
 }
 
+.mode-select {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--accent-cyan);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.mode-select:focus {
+  border-color: var(--accent-cyan);
+}
+
 /* Progress Box */
 .progress-box {
   background: var(--bg-tertiary);
