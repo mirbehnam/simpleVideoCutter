@@ -1,0 +1,24 @@
+# Build outputs
+build/
+dist/
+bin/ffmpeg.exe
+bin/ffplay.exe
+bin/ffprobe.exe
+*.exe
+*.obj
+*.pdb
+*.ilk
+*.idb
+*.exp
+*.lib
+*.log
+.vs/
+.cache/
+x64/
+Debug/
+Release/
+
+# Vendor binaries (keep headers and build scripts)
+vendor/webview2/runtimes/
+vendor/webview2/build/native/x64/*.dll
+vendor/webview2/build/native/x64/*.lib

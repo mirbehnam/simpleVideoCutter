@@ -1,0 +1,318 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <shellapi.h>
+#include <dwmapi.h>
+#include <wrl/client.h>
+#include <wrl/event.h>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <sstream>
+
+#include "WebView2.h"
+#include "CutterBackend.h"
+#include "json_helper.h"
+
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "oleaut32.lib")
+#pragma comment(lib, "dwmapi.lib")
+
+using namespace Microsoft::WRL;
+namespace fs = std::filesystem;
+
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+
+// Global Application State
+static HWND g_hWnd = nullptr;
+static ComPtr<ICoreWebView2Controller> g_controller = nullptr;
+static ComPtr<ICoreWebView2> g_webview = nullptr;
+static CutterBackend g_cutter;
+static std::wstring g_appDir;
+
+static std::wstring GetModuleDir() {
+    wchar_t buffer[MAX_PATH];
+    GetModuleFileNameW(NULL, buffer, MAX_PATH);
+    fs::path p(buffer);
+    return p.parent_path().wstring();
+}
+
+static std::wstring Utf8ToUtf16(const std::string& str) {
+    if (str.empty()) return std::wstring();
+    int size = MultiByteToWideChar(CP_UTF8, 0, &str[0], (int)str.size(), NULL, 0);
+    std::wstring wstr(size, 0);
+    MultiByteToWideChar(CP_UTF8, 0, &str[0], (int)str.size(), &wstr[0], size);
+    return wstr;
+}
+
+static std::string Utf16ToUtf8(const std::wstring& wstr) {
+    if (wstr.empty()) return std::string();
+    int size = WideCharToMultiByte(CP_UTF8, 0, &wstr[0], (int)wstr.size(), NULL, 0, NULL, NULL);
+    std::string str(size, 0);
+    WideCharToMultiByte(CP_UTF8, 0, &wstr[0], (int)wstr.size(), &str[0], size, NULL, NULL);
+    return str;
+}
+
+static void PostJsonToWebview(const std::string& jsonStr) {
+    if (g_webview) {
+        std::wstring wJson = Utf8ToUtf16(jsonStr);
+        g_webview->PostWebMessageAsJson(wJson.c_str());
+    }
+}
+
+// Handle messages received from JavaScript
+static void HandleWebMessage(const std::wstring& messageRaw) {
+    std::string msg = Utf16ToUtf8(messageRaw);
+    std::string action = JsonHelper::getString(msg, "action");
+
+    if (action == "select_file") {
+        std::wstring path = g_cutter.SelectVideoFileDialog(g_hWnd);
+        if (!path.empty()) {
+            std::wstring playable = g_cutter.PreparePlayablePath(path);
+            std::string u8Path = Utf16ToUtf8(path);
+            std::string u8Playable = Utf16ToUtf8(playable);
+            std::ostringstream json;
+            json << "{\"action\":\"file_selected\",\"filePath\":\"" << JsonHelper::escape(u8Path)
+                 << "\",\"playablePath\":\"" << JsonHelper::escape(u8Playable) << "\"}";
+            PostJsonToWebview(json.str());
+        }
+    }
+    else if (action == "browse_save_path") {
+        std::string defName = JsonHelper::getString(msg, "defaultFilename");
+        std::wstring path = g_cutter.SelectSaveFileDialog(g_hWnd, Utf8ToUtf16(defName));
+        if (!path.empty()) {
+            std::string u8Path = Utf16ToUtf8(path);
+            std::ostringstream json;
+            json << "{\"action\":\"save_path_selected\",\"filePath\":\"" << JsonHelper::escape(u8Path) << "\"}";
+            PostJsonToWebview(json.str());
+        }
+    }
+    else if (action == "cut_video") {
+        CutRequest req;
+        req.inputPath = Utf8ToUtf16(JsonHelper::getString(msg, "inputPath"));
+        req.startTime = JsonHelper::getDouble(msg, "startTime", 0.0);
+        req.endTime = JsonHelper::getDouble(msg, "endTime", 0.0);
+        std::string sfx = JsonHelper::getString(msg, "suffix");
+        req.suffix = sfx.empty() ? L"_cut" : Utf8ToUtf16(sfx);
+        std::string customOut = JsonHelper::getString(msg, "customOutputPath");
+        req.customOutputPath = customOut.empty() ? L"" : Utf8ToUtf16(customOut);
+
+        g_cutter.StartLosslessCut(
+            req,
+            [](double percent, const std::string& status) {
+                // Progress callback
+                std::ostringstream json;
+                json << "{\"action\":\"cut_progress\",\"percent\":" << percent
+                     << ",\"status\":\"" << JsonHelper::escape(status) << "\"}";
+                PostJsonToWebview(json.str());
+            },
+            [](bool success, const std::wstring& outPath, const std::string& err) {
+                // Complete callback
+                if (success) {
+                    std::string u8Out = Utf16ToUtf8(outPath);
+                    std::ostringstream json;
+                    json << "{\"action\":\"cut_complete\",\"outputPath\":\""
+                         << JsonHelper::escape(u8Out) << "\"}";
+                    PostJsonToWebview(json.str());
+                } else {
+                    std::ostringstream json;
+                    json << "{\"action\":\"cut_error\",\"error\":\""
+                         << JsonHelper::escape(err) << "\"}";
+                    PostJsonToWebview(json.str());
+                }
+            }
+        );
+    }
+    else if (action == "cancel_cut") {
+        g_cutter.CancelCurrentCut();
+    }
+    else if (action == "open_file") {
+        std::wstring p = Utf8ToUtf16(JsonHelper::getString(msg, "path"));
+        g_cutter.OpenFileInDefaultPlayer(p);
+    }
+    else if (action == "open_folder") {
+        std::wstring p = Utf8ToUtf16(JsonHelper::getString(msg, "path"));
+        g_cutter.RevealInExplorer(p);
+    }
+}
+
+// Window Procedure
+LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_SIZE:
+        if (g_controller != nullptr) {
+            RECT bounds;
+            GetClientRect(hWnd, &bounds);
+            g_controller->put_Bounds(bounds);
+        }
+        break;
+
+    case WM_DROPFILES: {
+        HDROP hDrop = reinterpret_cast<HDROP>(wParam);
+        wchar_t droppedPath[MAX_PATH];
+        if (DragQueryFileW(hDrop, 0, droppedPath, MAX_PATH) > 0) {
+            std::wstring path(droppedPath);
+            std::wstring playable = g_cutter.PreparePlayablePath(path);
+            std::string u8Path = Utf16ToUtf8(path);
+            std::string u8Playable = Utf16ToUtf8(playable);
+            std::ostringstream json;
+            json << "{\"action\":\"file_selected\",\"filePath\":\"" << JsonHelper::escape(u8Path)
+                 << "\",\"playablePath\":\"" << JsonHelper::escape(u8Playable) << "\"}";
+            PostJsonToWebview(json.str());
+        }
+        DragFinish(hDrop);
+        break;
+    }
+
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        break;
+
+    default:
+        return DefWindowProc(hWnd, message, wParam, lParam);
+    }
+    return 0;
+}
+
+// WinMain Entry Point
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine, int nCmdShow) {
+    UNREFERENCED_PARAMETER(hPrevInstance);
+    UNREFERENCED_PARAMETER(pCmdLine);
+
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+
+    g_appDir = GetModuleDir();
+
+    // Register Window Class
+    const wchar_t CLASS_NAME[] = L"SimpleVideoCutterWndClass";
+    WNDCLASSEXW wcex = {};
+    wcex.cbSize = sizeof(WNDCLASSEXW);
+    wcex.style = CS_HREDRAW | CS_VREDRAW;
+    wcex.lpfnWndProc = WndProc;
+    wcex.hInstance = hInstance;
+    wcex.hCursor = LoadCursor(NULL, IDC_ARROW);
+    wcex.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+    wcex.lpszClassName = CLASS_NAME;
+    RegisterClassExW(&wcex);
+
+    // Create Main Window
+    g_hWnd = CreateWindowExW(
+        WS_EX_ACCEPTFILES,
+        CLASS_NAME,
+        L"Simple Video Cutter - برش سریع ویدیو بدون انکود مجدد",
+        WS_OVERLAPPEDWINDOW,
+        CW_USEDEFAULT, CW_USEDEFAULT,
+        1100, 780,
+        NULL,
+        NULL,
+        hInstance,
+        NULL
+    );
+
+    if (!g_hWnd) {
+        return FALSE;
+    }
+
+    // Windows 11 Fluent Dark Mode
+    BOOL useDarkMode = TRUE;
+    DwmSetWindowAttribute(g_hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDarkMode, sizeof(useDarkMode));
+
+    DragAcceptFiles(g_hWnd, TRUE);
+    ShowWindow(g_hWnd, nCmdShow);
+    UpdateWindow(g_hWnd);
+
+    // Setup WebView2 User Data Directory in %TEMP%
+    wchar_t tempPath[MAX_PATH];
+    GetTempPathW(MAX_PATH, tempPath);
+    std::wstring userDataFolder = std::wstring(tempPath) + L"SimpleVideoCutter_WebView2Data";
+
+    // Initialize WebView2 Environment
+    CreateCoreWebView2EnvironmentWithOptions(
+        nullptr,
+        userDataFolder.c_str(),
+        nullptr,
+        Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+            [hInstance](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
+                if (FAILED(result) || !env) {
+                    MessageBoxW(g_hWnd, L"Failed to initialize WebView2 Environment.", L"Error", MB_ICONERROR);
+                    return result;
+                }
+
+                env->CreateCoreWebView2Controller(
+                    g_hWnd,
+                    Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+                        [](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
+                            if (FAILED(result) || !controller) {
+                                MessageBoxW(g_hWnd, L"Failed to create WebView2 Controller.", L"Error", MB_ICONERROR);
+                                return result;
+                            }
+
+                            g_controller = controller;
+                            g_controller->get_CoreWebView2(&g_webview);
+
+                            // Setup bounds
+                            RECT bounds;
+                            GetClientRect(g_hWnd, &bounds);
+                            g_controller->put_Bounds(bounds);
+
+                            // Configure Settings
+                            ComPtr<ICoreWebView2Settings> settings;
+                            g_webview->get_Settings(&settings);
+                            if (settings) {
+                                settings->put_IsScriptEnabled(TRUE);
+                                settings->put_AreDefaultScriptDialogsEnabled(TRUE);
+                                settings->put_IsWebMessageEnabled(TRUE);
+                            }
+
+                            // Register WebMessage Handler
+                            EventRegistrationToken token;
+                            g_webview->add_WebMessageReceived(
+                                Callback<ICoreWebView2WebMessageReceivedEventHandler>(
+                                    [](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                                        LPWSTR rawJson = nullptr;
+                                        args->get_WebMessageAsJson(&rawJson);
+                                        if (rawJson) {
+                                            HandleWebMessage(rawJson);
+                                            CoTaskMemFree(rawJson);
+                                        }
+                                        return S_OK;
+                                    }
+                                ).Get(),
+                                &token
+                            );
+
+                            // Navigate to ui/index.html
+                            fs::path uiPath = fs::path(g_appDir) / "ui" / "index.html";
+                            if (!fs::exists(uiPath)) {
+                                uiPath = fs::current_path() / "ui" / "index.html";
+                            }
+
+                            std::wstring uiUri = L"file:///" + uiPath.wstring();
+                            for (auto& c : uiUri) {
+                                if (c == L'\\') c = L'/';
+                            }
+                            g_webview->Navigate(uiUri.c_str());
+
+                            return S_OK;
+                        }
+                    ).Get()
+                );
+                return S_OK;
+            }
+        ).Get()
+    );
+
+    // Message Loop
+    MSG msg;
+    while (GetMessage(&msg, NULL, 0, 0)) {
+        TranslateMessage(&msg);
+        DispatchMessage(&msg);
+    }
+
+    CoUninitialize();
+    return (int)msg.wParam;
+}
