@@ -12,12 +12,14 @@
 #include "WebView2.h"
 #include "CutterBackend.h"
 #include "json_helper.h"
+#include "RegistryHelper.h"
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "oleaut32.lib")
+#pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "dwmapi.lib")
 
 using namespace Microsoft::WRL;
@@ -33,6 +35,7 @@ static ComPtr<ICoreWebView2Controller> g_controller = nullptr;
 static ComPtr<ICoreWebView2> g_webview = nullptr;
 static CutterBackend g_cutter;
 static std::wstring g_appDir;
+static std::wstring g_initialVideoPath;
 
 static std::wstring GetModuleDir() {
     wchar_t buffer[MAX_PATH];
@@ -181,11 +184,27 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) 
 // WinMain Entry Point
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine, int nCmdShow) {
     UNREFERENCED_PARAMETER(hPrevInstance);
-    UNREFERENCED_PARAMETER(pCmdLine);
 
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
 
     g_appDir = GetModuleDir();
+
+    // Auto-register Explorer Context Menu
+    wchar_t exePath[MAX_PATH];
+    GetModuleFileNameW(NULL, exePath, MAX_PATH);
+    RegistryHelper::RegisterContextMenu(exePath);
+
+    // Parse command line video path if launched via "Open with" or terminal
+    std::wstring cmdLineStr(pCmdLine ? pCmdLine : L"");
+    while (!cmdLineStr.empty() && (cmdLineStr.front() == L' ' || cmdLineStr.front() == L'"')) {
+        cmdLineStr.erase(0, 1);
+    }
+    while (!cmdLineStr.empty() && (cmdLineStr.back() == L' ' || cmdLineStr.back() == L'"')) {
+        cmdLineStr.pop_back();
+    }
+    if (!cmdLineStr.empty() && fs::exists(cmdLineStr)) {
+        g_initialVideoPath = cmdLineStr;
+    }
 
     // Register Window Class
     const wchar_t CLASS_NAME[] = L"SimpleVideoCutterWndClass";
@@ -199,11 +218,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
     wcex.lpszClassName = CLASS_NAME;
     RegisterClassExW(&wcex);
 
-    // Create Main Window
+    // Create Main Window with English Title
     g_hWnd = CreateWindowExW(
         WS_EX_ACCEPTFILES,
         CLASS_NAME,
-        L"Simple Video Cutter - برش سریع ویدیو بدون انکود مجدد",
+        L"Simple Video Cutter - Fast Lossless Video Trimmer",
         WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT,
         1100, 780,
@@ -283,6 +302,26 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
                                     }
                                 ).Get(),
                                 &token
+                            );
+
+                            // Register NavigationCompleted Handler to load initial video if passed
+                            EventRegistrationToken navToken;
+                            g_webview->add_NavigationCompleted(
+                                Callback<ICoreWebView2NavigationCompletedEventHandler>(
+                                    [](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
+                                        if (!g_initialVideoPath.empty()) {
+                                            std::wstring playable = g_cutter.PreparePlayablePath(g_initialVideoPath);
+                                            std::string u8Path = Utf16ToUtf8(g_initialVideoPath);
+                                            std::string u8Playable = Utf16ToUtf8(playable);
+                                            std::ostringstream json;
+                                            json << "{\"action\":\"file_selected\",\"filePath\":\"" << JsonHelper::escape(u8Path)
+                                                 << "\",\"playablePath\":\"" << JsonHelper::escape(u8Playable) << "\"}";
+                                            PostJsonToWebview(json.str());
+                                        }
+                                        return S_OK;
+                                    }
+                                ).Get(),
+                                &navToken
                             );
 
                             // Navigate to ui/index.html
