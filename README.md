@@ -6,6 +6,8 @@
 
 A modern, fast, frame-accurate desktop video cutter and trimmer built with **C++ (C++20 / Win32)** and **Microsoft Edge WebView2** for Windows 10 and Windows 11. Features a dark studio UI, filmstrip timeline with zoom, floating frame preview above trim handles, draggable selection range sliding, multi-segment NLE cut bin (batch export & merge), multi-language support, and a 1-click Inno Setup 7 installer.
 
+![Simple Video Cutter Pro Studio](assets/screenshot.png)
+
 ---
 
 ## Key Features
