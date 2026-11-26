@@ -1,9 +1,11 @@
 #include "CutterBackend.h"
+#include "json_helper.h"
 #include <shobjidl.h>
 #include <shellapi.h>
 #include <filesystem>
 #include <iostream>
 #include <sstream>
+#include <iomanip>
 #include <regex>
 
 namespace fs = std::filesystem;
@@ -15,26 +17,44 @@ static std::wstring GetExecutableDir() {
     return p.parent_path().wstring();
 }
 
-static std::string WStringToString(const std::wstring& wstr) {
-    if (wstr.empty()) return std::string();
-    int size = WideCharToMultiByte(CP_UTF8, 0, &wstr[0], (int)wstr.size(), NULL, 0, NULL, NULL);
-    std::string str(size, 0);
-    WideCharToMultiByte(CP_UTF8, 0, &wstr[0], (int)wstr.size(), &str[0], size, NULL, NULL);
-    return str;
-}
+static std::string RunHiddenCommandOutput(const std::wstring& cmdLine) {
+    HANDLE hRd = NULL, hWr = NULL;
+    SECURITY_ATTRIBUTES sa{ sizeof(SECURITY_ATTRIBUTES), NULL, TRUE };
+    if (!CreatePipe(&hRd, &hWr, &sa, 0)) return "";
+    SetHandleInformation(hRd, HANDLE_FLAG_INHERIT, 0);
 
-static std::wstring StringToWString(const std::string& str) {
-    if (str.empty()) return std::wstring();
-    int size = MultiByteToWideChar(CP_UTF8, 0, &str[0], (int)str.size(), NULL, 0);
-    std::wstring wstr(size, 0);
-    MultiByteToWideChar(CP_UTF8, 0, &str[0], (int)str.size(), &wstr[0], size);
-    return wstr;
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    si.hStdOutput = hWr;
+    si.hStdError = hWr;
+    si.dwFlags = STARTF_USESTDHANDLES;
+
+    PROCESS_INFORMATION pi{};
+    std::vector<wchar_t> buf(cmdLine.begin(), cmdLine.end());
+    buf.push_back(0);
+
+    BOOL ok = CreateProcessW(NULL, buf.data(), NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    CloseHandle(hWr);
+
+    std::string output;
+    if (ok) {
+        char chunk[2048];
+        DWORD bytesRead = 0;
+        while (ReadFile(hRd, chunk, sizeof(chunk) - 1, &bytesRead, NULL) && bytesRead > 0) {
+            chunk[bytesRead] = '\0';
+            output += chunk;
+        }
+        WaitForSingleObject(pi.hProcess, 5000);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
+    CloseHandle(hRd);
+    return output;
 }
 
 CutterBackend::CutterBackend() {
     m_appDir = GetExecutableDir();
 
-    // Check bin/ffmpeg.exe relative to app or current directory
     std::vector<fs::path> searchPaths = {
         fs::path(m_appDir) / "bin" / "ffmpeg.exe",
         fs::path(m_appDir) / "ffmpeg.exe",
@@ -70,11 +90,11 @@ std::wstring CutterBackend::PreparePlayablePath(const std::wstring& originalPath
     try {
         fs::path p(originalPath);
         std::wstring ext = p.extension().wstring();
+        for (auto& c : ext) c = towlower(c);
         if (ext == L".mp4" || ext == L".webm" || ext == L".m4v") {
             return originalPath;
         }
 
-        // For files without extension or raw video containers, create a cache link/file in %TEMP%
         wchar_t tempPath[MAX_PATH];
         GetTempPathW(MAX_PATH, tempPath);
         fs::path cacheDir = fs::path(tempPath) / "SimpleVideoCutter_cache";
@@ -87,12 +107,10 @@ std::wstring CutterBackend::PreparePlayablePath(const std::wstring& originalPath
             return target.wstring();
         }
 
-        // Try hard link first (instant, 0 disk space)
         if (CreateHardLinkW(target.wstring().c_str(), originalPath.c_str(), NULL)) {
             return target.wstring();
         }
 
-        // If across different volumes, copy file or create symlink
         std::error_code ec;
         fs::copy_file(originalPath, target, fs::copy_options::overwrite_existing, ec);
         if (!ec) {
@@ -103,16 +121,26 @@ std::wstring CutterBackend::PreparePlayablePath(const std::wstring& originalPath
     return originalPath;
 }
 
-std::wstring CutterBackend::GenerateDefaultOutputPath(const std::wstring& inputPath, const std::wstring& suffix) {
+std::wstring CutterBackend::GenerateDefaultOutputPath(
+    const std::wstring& inputPath,
+    const std::wstring& suffix,
+    const std::wstring& overrideExt
+) {
     try {
         fs::path in(inputPath);
         fs::path parent = in.parent_path();
         std::wstring stem = in.stem().wstring();
-        std::wstring ext = in.extension().wstring();
-        std::wstring newStem = stem + (suffix.empty() ? L"_cut" : suffix);
+        std::wstring ext = overrideExt.empty() ? in.extension().wstring() : overrideExt;
+        if (ext.empty()) ext = L".mp4";
+
+        std::wstring sfx = suffix.empty() ? L"_cut" : suffix;
+        if (sfx.front() != L'_' && sfx.front() != L'-') {
+            sfx = L"_" + sfx;
+        }
+
+        std::wstring newStem = stem + sfx;
         fs::path out = parent / (newStem + ext);
-        
-        // If file already exists, add numbered suffix to prevent overwriting
+
         int counter = 1;
         while (fs::exists(out)) {
             out = parent / (newStem + L"_" + std::to_wstring(counter) + ext);
@@ -122,6 +150,90 @@ std::wstring CutterBackend::GenerateDefaultOutputPath(const std::wstring& inputP
     } catch (...) {
         return inputPath + L"_cut.mp4";
     }
+}
+
+void CutterBackend::GetVideoMetadataAsync(
+    const std::wstring& inputPath,
+    std::function<void(const VideoMetadata& meta)> onComplete
+) {
+    std::thread([this, inputPath, onComplete]() {
+        VideoMetadata meta;
+        try {
+            if (!fs::exists(inputPath)) {
+                if (onComplete) onComplete(meta);
+                return;
+            }
+            meta.fileSizeBytes = fs::file_size(inputPath);
+            meta.success = true;
+
+            if (!m_ffprobePath.empty() && fs::exists(m_ffprobePath)) {
+                std::wostringstream cmd;
+                cmd << L"\"" << m_ffprobePath
+                    << L"\" -v quiet -print_format json -show_format -show_streams \""
+                    << inputPath << L"\"";
+                std::string jsonOut = RunHiddenCommandOutput(cmd.str());
+
+                if (!jsonOut.empty()) {
+                    // Extract video stream info
+                    size_t vPos = jsonOut.find("\"codec_type\": \"video\"");
+                    if (vPos == std::string::npos) vPos = jsonOut.find("\"codec_type\":\"video\"");
+                    if (vPos != std::string::npos) {
+                        size_t blockStart = jsonOut.rfind('{', vPos);
+                        size_t blockEnd = jsonOut.find('}', vPos);
+                        if (blockStart != std::string::npos && blockEnd != std::string::npos) {
+                            std::string vBlock = jsonOut.substr(blockStart, blockEnd - blockStart + 1);
+                            meta.videoCodec = JsonHelper::getString(vBlock, "codec_name");
+                            meta.width = JsonHelper::getInt(vBlock, "width", 0);
+                            meta.height = JsonHelper::getInt(vBlock, "height", 0);
+                            std::string rFps = JsonHelper::getString(vBlock, "r_frame_rate");
+                            if (!rFps.empty()) {
+                                size_t slash = rFps.find('/');
+                                if (slash != std::string::npos) {
+                                    try {
+                                        double num = std::stod(rFps.substr(0, slash));
+                                        double den = std::stod(rFps.substr(slash + 1));
+                                        if (den > 0) {
+                                            std::ostringstream fpsSs;
+                                            fpsSs << std::fixed << std::setprecision(2) << (num / den);
+                                            meta.fps = fpsSs.str();
+                                        }
+                                    } catch (...) {}
+                                }
+                            }
+                        }
+                    }
+
+                    // Extract audio stream info
+                    size_t aPos = jsonOut.find("\"codec_type\": \"audio\"");
+                    if (aPos == std::string::npos) aPos = jsonOut.find("\"codec_type\":\"audio\"");
+                    if (aPos != std::string::npos) {
+                        size_t blockStart = jsonOut.rfind('{', aPos);
+                        size_t blockEnd = jsonOut.find('}', aPos);
+                        if (blockStart != std::string::npos && blockEnd != std::string::npos) {
+                            std::string aBlock = jsonOut.substr(blockStart, blockEnd - blockStart + 1);
+                            meta.audioCodec = JsonHelper::getString(aBlock, "codec_name");
+                        }
+                    }
+
+                    // Extract format duration & bitrate
+                    size_t fmtPos = jsonOut.find("\"format\"");
+                    if (fmtPos != std::string::npos) {
+                        std::string fmtSub = jsonOut.substr(fmtPos);
+                        std::string durStr = JsonHelper::getString(fmtSub, "duration");
+                        if (!durStr.empty()) {
+                            try { meta.duration = std::stod(durStr); } catch (...) {}
+                        }
+                        std::string brStr = JsonHelper::getString(fmtSub, "bit_rate");
+                        if (!brStr.empty()) {
+                            try { meta.bitrate = std::stoll(brStr); } catch (...) {}
+                        }
+                    }
+                }
+            }
+        } catch (...) {}
+
+        if (onComplete) onComplete(meta);
+    }).detach();
 }
 
 std::wstring CutterBackend::SelectVideoFileDialog(HWND parentHwnd) {
@@ -189,7 +301,7 @@ std::wstring CutterBackend::SelectSaveFileDialog(HWND parentHwnd, const std::wst
     return L"";
 }
 
-bool CutterBackend::StartLosslessCut(
+bool CutterBackend::StartCut(
     const CutRequest& request,
     std::function<void(double percent, const std::string& status)> onProgress,
     std::function<void(bool success, const std::wstring& outputPath, const std::string& errorMsg)> onComplete
@@ -209,9 +321,13 @@ bool CutterBackend::StartLosslessCut(
         return false;
     }
 
+    std::wstring overrideExt = L"";
+    if (request.audioOnly) overrideExt = L".mp3";
+    else if (request.exportGif) overrideExt = L".gif";
+
     std::wstring finalOutput = request.customOutputPath;
     if (finalOutput.empty()) {
-        finalOutput = GenerateDefaultOutputPath(request.inputPath, request.suffix);
+        finalOutput = GenerateDefaultOutputPath(request.inputPath, request.suffix, overrideExt);
     }
 
     double startSec = request.startTime;
@@ -225,56 +341,52 @@ bool CutterBackend::StartLosslessCut(
     m_isCutting = true;
     m_cancelRequested = false;
 
-    // Run cutting in dedicated background worker thread
     std::thread([this, request, finalOutput, startSec, duration, onProgress, onComplete]() {
-        // Frame-Accurate Exact Cut: cuts at the exact specified millisecond
-        // -i <input> -ss <start> -t <duration> -c:v libx264 -crf 18 -preset ultrafast -c:a copy -avoid_negative_ts make_zero -y <output>
         std::wostringstream cmd;
         cmd << L"\"" << m_ffmpegPath << L"\" -hide_banner -v error -stats -i \""
             << request.inputPath << L"\" -ss "
             << std::fixed << std::setprecision(3) << startSec
             << L" -t "
-            << std::fixed << std::setprecision(3) << duration
-            << L" -c:v libx264 -crf 18 -preset ultrafast -c:a copy -avoid_negative_ts make_zero -y \""
-            << finalOutput << L"\"";
+            << std::fixed << std::setprecision(3) << duration;
 
+        if (request.audioOnly) {
+            cmd << L" -vn -c:a libmp3lame -q:a 2";
+        } else if (request.exportGif) {
+            cmd << L" -vf \"fps=15,scale=640:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse\" -loop 0";
+        } else {
+            int crfVal = (request.crf >= 10 && request.crf <= 30) ? request.crf : 18;
+            cmd << L" -c:v libx264 -crf " << crfVal << L" -preset ultrafast";
+            if (request.muteAudio) {
+                cmd << L" -an";
+            } else {
+                cmd << L" -c:a copy";
+            }
+            cmd << L" -avoid_negative_ts make_zero";
+        }
+
+        cmd << L" -y \"" << finalOutput << L"\"";
         std::wstring cmdLine = cmd.str();
 
         HANDLE hChildStd_OUT_Rd = NULL;
         HANDLE hChildStd_OUT_Wr = NULL;
 
-        SECURITY_ATTRIBUTES saAttr;
-        saAttr.nLength = sizeof(SECURITY_ATTRIBUTES);
-        saAttr.bInheritHandle = TRUE;
-        saAttr.lpSecurityDescriptor = NULL;
-
+        SECURITY_ATTRIBUTES saAttr{ sizeof(SECURITY_ATTRIBUTES), NULL, TRUE };
         CreatePipe(&hChildStd_OUT_Rd, &hChildStd_OUT_Wr, &saAttr, 0);
         SetHandleInformation(hChildStd_OUT_Rd, HANDLE_FLAG_INHERIT, 0);
 
-        STARTUPINFOW si;
-        ZeroMemory(&si, sizeof(si));
+        STARTUPINFOW si{};
         si.cb = sizeof(si);
         si.hStdError = hChildStd_OUT_Wr;
         si.hStdOutput = hChildStd_OUT_Wr;
         si.dwFlags |= STARTF_USESTDHANDLES;
 
-        PROCESS_INFORMATION pi;
-        ZeroMemory(&pi, sizeof(pi));
-
+        PROCESS_INFORMATION pi{};
         std::vector<wchar_t> cmdBuffer(cmdLine.begin(), cmdLine.end());
         cmdBuffer.push_back(0);
 
         BOOL success = CreateProcessW(
-            NULL,
-            cmdBuffer.data(),
-            NULL,
-            NULL,
-            TRUE,
-            CREATE_NO_WINDOW,
-            NULL,
-            NULL,
-            &si,
-            &pi
+            NULL, cmdBuffer.data(), NULL, NULL, TRUE,
+            CREATE_NO_WINDOW, NULL, NULL, &si, &pi
         );
 
         CloseHandle(hChildStd_OUT_Wr);
@@ -288,7 +400,6 @@ bool CutterBackend::StartLosslessCut(
 
         m_currentProcess = pi.hProcess;
 
-        // Read pipe output
         char buffer[1024];
         DWORD bytesRead = 0;
         std::string accumulated;
@@ -302,7 +413,6 @@ bool CutterBackend::StartLosslessCut(
             buffer[bytesRead] = '\0';
             accumulated += buffer;
 
-            // Look for time=HH:MM:SS.ms in FFmpeg stats
             std::smatch match;
             std::string temp = accumulated;
             while (std::regex_search(temp, match, timeRegex)) {
@@ -313,7 +423,7 @@ bool CutterBackend::StartLosslessCut(
                     double currentProgressSec = h * 3600 + m * 60 + s;
                     double pct = (duration > 0.0) ? (currentProgressSec / duration) * 100.0 : 0.0;
                     if (pct > 100.0) pct = 100.0;
-                    if (onProgress) onProgress(pct, "Cutting video stream...");
+                    if (onProgress) onProgress(pct, "Processing media stream...");
                 } catch (...) {}
                 temp = match.suffix().str();
             }
@@ -350,6 +460,32 @@ bool CutterBackend::StartLosslessCut(
     }).detach();
 
     return true;
+}
+
+void CutterBackend::CaptureFrameAsync(
+    const std::wstring& inputPath,
+    double timeSec,
+    std::function<void(bool success, const std::wstring& outputPath, const std::string& errorMsg)> onComplete
+) {
+    std::thread([this, inputPath, timeSec, onComplete]() {
+        if (m_ffmpegPath.empty() || !fs::exists(m_ffmpegPath) || !fs::exists(inputPath)) {
+            if (onComplete) onComplete(false, L"", "FFmpeg or input file not found.");
+            return;
+        }
+
+        std::wstring outPng = GenerateDefaultOutputPath(inputPath, L"_frame", L".png");
+        std::wostringstream cmd;
+        cmd << L"\"" << m_ffmpegPath << L"\" -hide_banner -v error -ss "
+            << std::fixed << std::setprecision(3) << timeSec
+            << L" -i \"" << inputPath << L"\" -frames:v 1 -q:v 2 -y \"" << outPng << L"\"";
+
+        std::string err = RunHiddenCommandOutput(cmd.str());
+        if (fs::exists(outPng)) {
+            if (onComplete) onComplete(true, outPng, "");
+        } else {
+            if (onComplete) onComplete(false, L"", err.empty() ? "Failed to capture frame." : err);
+        }
+    }).detach();
 }
 
 void CutterBackend::CancelCurrentCut() {

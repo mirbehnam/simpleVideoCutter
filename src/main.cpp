@@ -104,6 +104,37 @@ static void HandleWebMessage(const std::wstring& messageRaw) {
             PostJsonToWebview(json.str());
         }
     }
+    else if (action == "get_metadata") {
+        std::wstring path = Utf8ToUtf16(JsonHelper::getString(msg, "inputPath"));
+        g_cutter.GetVideoMetadataAsync(path, [](const VideoMetadata& meta) {
+            std::ostringstream json;
+            json << "{\"action\":\"metadata_loaded\",\"success\":" << (meta.success ? "true" : "false")
+                 << ",\"fileSizeBytes\":" << meta.fileSizeBytes
+                 << ",\"duration\":" << meta.duration
+                 << ",\"width\":" << meta.width
+                 << ",\"height\":" << meta.height
+                 << ",\"bitrate\":" << meta.bitrate
+                 << ",\"videoCodec\":\"" << JsonHelper::escape(meta.videoCodec) << "\""
+                 << ",\"audioCodec\":\"" << JsonHelper::escape(meta.audioCodec) << "\""
+                 << ",\"fps\":\"" << JsonHelper::escape(meta.fps) << "\"}";
+            PostJsonToWebview(json.str());
+        });
+    }
+    else if (action == "capture_frame") {
+        std::wstring path = Utf8ToUtf16(JsonHelper::getString(msg, "inputPath"));
+        double timeSec = JsonHelper::getDouble(msg, "timeSec", 0.0);
+        g_cutter.CaptureFrameAsync(path, timeSec, [](bool success, const std::wstring& outPath, const std::string& err) {
+            if (success) {
+                std::ostringstream json;
+                json << "{\"action\":\"frame_captured\",\"outputPath\":\"" << JsonHelper::escape(Utf16ToUtf8(outPath)) << "\"}";
+                PostJsonToWebview(json.str());
+            } else {
+                std::ostringstream json;
+                json << "{\"action\":\"cut_error\",\"error\":\"" << JsonHelper::escape(err) << "\"}";
+                PostJsonToWebview(json.str());
+            }
+        });
+    }
     else if (action == "cut_video") {
         CutRequest req;
         req.inputPath = Utf8ToUtf16(JsonHelper::getString(msg, "inputPath"));
@@ -113,18 +144,20 @@ static void HandleWebMessage(const std::wstring& messageRaw) {
         req.suffix = sfx.empty() ? L"_cut" : Utf8ToUtf16(sfx);
         std::string customOut = JsonHelper::getString(msg, "customOutputPath");
         req.customOutputPath = customOut.empty() ? L"" : Utf8ToUtf16(customOut);
+        req.muteAudio = JsonHelper::getBool(msg, "muteAudio", false);
+        req.audioOnly = JsonHelper::getBool(msg, "audioOnly", false);
+        req.exportGif = JsonHelper::getBool(msg, "exportGif", false);
+        req.crf = JsonHelper::getInt(msg, "crf", 18);
 
-        g_cutter.StartLosslessCut(
+        g_cutter.StartCut(
             req,
             [](double percent, const std::string& status) {
-                // Progress callback
                 std::ostringstream json;
                 json << "{\"action\":\"cut_progress\",\"percent\":" << percent
                      << ",\"status\":\"" << JsonHelper::escape(status) << "\"}";
                 PostJsonToWebview(json.str());
             },
             [](bool success, const std::wstring& outPath, const std::string& err) {
-                // Complete callback
                 if (success) {
                     std::string u8Out = Utf16ToUtf8(outPath);
                     std::ostringstream json;
@@ -250,7 +283,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
         L"Simple Video Cutter - Fast Lossless Video Trimmer",
         WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT,
-        1100, 780,
+        1220, 840,
         NULL,
         NULL,
         hInstance,

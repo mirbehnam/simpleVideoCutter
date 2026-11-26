@@ -51,7 +51,6 @@ namespace JsonHelper {
         return res;
     }
 
-    // Basic extraction of string property: "key":"value"
     inline std::string getString(const std::string& json, const std::string& key) {
         std::string search = "\"" + key + "\"";
         size_t pos = json.find(search);
@@ -60,8 +59,7 @@ namespace JsonHelper {
         if (pos == std::string::npos) return "";
         pos = json.find('"', pos);
         if (pos == std::string::npos) return "";
-        
-        // Find closing unescaped quote
+
         size_t end = pos + 1;
         while (end < json.size()) {
             if (json[end] == '"' && json[end - 1] != '\\') {
@@ -70,11 +68,10 @@ namespace JsonHelper {
             end++;
         }
         if (end >= json.size()) return "";
-        
+
         return unescape(json.substr(pos + 1, end - pos - 1));
     }
 
-    // Basic extraction of double property: "key":123.45
     inline double getDouble(const std::string& json, const std::string& key, double defaultVal = 0.0) {
         std::string search = "\"" + key + "\"";
         size_t pos = json.find(search);
@@ -90,5 +87,22 @@ namespace JsonHelper {
         } catch (...) {
             return defaultVal;
         }
+    }
+
+    inline int getInt(const std::string& json, const std::string& key, int defaultVal = 0) {
+        return static_cast<int>(getDouble(json, key, static_cast<double>(defaultVal)));
+    }
+
+    inline bool getBool(const std::string& json, const std::string& key, bool defaultVal = false) {
+        std::string search = "\"" + key + "\"";
+        size_t pos = json.find(search);
+        if (pos == std::string::npos) return defaultVal;
+        pos = json.find(':', pos);
+        if (pos == std::string::npos) return defaultVal;
+        size_t start = json.find_first_not_of(" \t\r\n", pos + 1);
+        if (start == std::string::npos) return defaultVal;
+        if (json.compare(start, 4, "true") == 0) return true;
+        if (json.compare(start, 5, "false") == 0) return false;
+        return defaultVal;
     }
 }
