@@ -700,8 +700,11 @@ body {
   position: absolute; top: 0; bottom: 0; left: 0%; width: 100%;
   background: rgba(16, 185, 129, 0.14);
   border-top: 2px solid var(--accent-green); border-bottom: 2px solid var(--accent-green);
-  pointer-events: none; z-index: 5;
+  pointer-events: auto; cursor: grab; z-index: 5;
+  transition: background 0.12s ease;
 }
+.selection-region:hover { background: rgba(16, 185, 129, 0.2); }
+.selection-region.dragging { cursor: grabbing; background: rgba(16, 185, 129, 0.26); }
 
 .playhead {
   position: absolute; top: -8px; bottom: -6px; left: 0%; width: 2px;

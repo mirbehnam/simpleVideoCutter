@@ -123,6 +123,9 @@
   let customSavePath = '';
   let isLoopingCut = false;
   let activeDragHandle = null;
+  let isDraggingRange = false;
+  let rangeDragOffsetSec = 0;
+  let rangeDragDuration = 0;
   let isScrubbingTimeline = false;
   let lastExportedPath = '';
   let detectedFps = 30;
@@ -746,8 +749,18 @@
   handleEnd.addEventListener('mousedown', (e) => {
     e.stopPropagation(); activeDragHandle = 'end'; handleEnd.classList.add('dragging'); showFloatingPreview('end', endSec);
   });
+  selectionRegion.addEventListener('mousedown', (e) => {
+    if (duration <= 0) return;
+    e.stopPropagation();
+    isDraggingRange = true;
+    selectionRegion.classList.add('dragging');
+    const clickTime = getTimeFromMouseEvent(e);
+    rangeDragOffsetSec = clickTime - startSec;
+    rangeDragDuration = endSec - startSec;
+    showFloatingPreview('start', startSec);
+  });
   timelineTrack.addEventListener('mousedown', (e) => {
-    if (e.target.closest('.cut-handle') || e.target.closest('.tl-seg-block')) return;
+    if (e.target.closest('.cut-handle') || e.target.closest('.tl-seg-block') || e.target.closest('.selection-region')) return;
     isScrubbingTimeline = true;
     const time = getTimeFromMouseEvent(e);
     mainVideo.currentTime = time;
@@ -762,6 +775,15 @@
     } else if (activeDragHandle === 'end') {
       endSec = Math.max(startSec + 0.05, Math.min(duration, getTimeFromMouseEvent(e)));
       updateSelectionUI(); mainVideo.currentTime = endSec; showFloatingPreview('end', endSec);
+    } else if (isDraggingRange) {
+      const mouseTime = getTimeFromMouseEvent(e);
+      let newStart = mouseTime - rangeDragOffsetSec;
+      newStart = Math.max(0, Math.min(duration - rangeDragDuration, newStart));
+      startSec = newStart;
+      endSec = newStart + rangeDragDuration;
+      updateSelectionUI();
+      mainVideo.currentTime = startSec;
+      showFloatingPreview('start', startSec);
     } else if (isScrubbingTimeline) {
       const time = getTimeFromMouseEvent(e);
       mainVideo.currentTime = time; showFloatingPreview('scrub', time);
@@ -769,10 +791,12 @@
   });
 
   window.addEventListener('mouseup', () => {
-    if (activeDragHandle || isScrubbingTimeline) {
+    if (activeDragHandle || isScrubbingTimeline || isDraggingRange) {
       handleStart.classList.remove('dragging');
       handleEnd.classList.remove('dragging');
+      selectionRegion.classList.remove('dragging');
       activeDragHandle = null;
+      isDraggingRange = false;
       isScrubbingTimeline = false;
       hideFloatingPreview();
     }

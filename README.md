@@ -86,3 +86,8 @@ simpleVideoCutter/
 - سیستم‌عامل: Windows 10 یا Windows 11 (نسخه 64 بیتی)
 - کامپوننت WebView2 Runtime (به صورت پیش‌فرض در ویندوز ۱۱ و آپدیت‌های ویندوز ۱۰ نصب است)
 - برای کامپایل: Visual Studio 2022 یا Visual Studio 2026 با پکیج C++ Desktop Development
+
+---
+
+## مجوز انتشار (License)
+این پروژه تحت مجوز **GNU General Public License v3.0 (GPL-3.0)** منتشر شده است. متن کامل مجوز در فایل [LICENSE](file:///e:/projects/newProjectsAi/simpleVideoCutter/LICENSE) قرار دارد.
