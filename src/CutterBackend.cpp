@@ -321,7 +321,7 @@ bool CutterBackend::StartCut(
         return false;
     }
 
-    std::wstring overrideExt = L"";
+    std::wstring overrideExt = L".mp4";
     if (request.audioOnly) overrideExt = L".mp3";
     else if (request.exportGif) overrideExt = L".gif";
 
@@ -354,12 +354,28 @@ bool CutterBackend::StartCut(
         } else if (request.exportGif) {
             cmd << L" -vf \"fps=15,scale=640:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse\" -loop 0";
         } else {
+            fs::path outP(finalOutput);
+            std::wstring outExt = outP.extension().wstring();
+            for (auto& c : outExt) c = towlower(c);
+
+            fs::path inP(request.inputPath);
+            std::wstring inExt = inP.extension().wstring();
+            for (auto& c : inExt) c = towlower(c);
+
             int crfVal = (request.crf >= 10 && request.crf <= 30) ? request.crf : 18;
-            cmd << L" -c:v libx264 -crf " << crfVal << L" -preset ultrafast";
-            if (request.muteAudio) {
-                cmd << L" -an";
+            if (outExt == L".webm") {
+                cmd << L" -c:v libvpx -crf " << crfVal << L" -b:v 0 -deadline realtime";
+                if (request.muteAudio) cmd << L" -an";
+                else cmd << L" -c:a libopus";
             } else {
-                cmd << L" -c:a copy";
+                cmd << L" -c:v libx264 -crf " << crfVal << L" -preset ultrafast";
+                if (request.muteAudio) {
+                    cmd << L" -an";
+                } else if (inExt == L".webm" || inExt == L".ogv" || inExt == L".avi" || inExt == L".wmv" || inExt == L".flv") {
+                    cmd << L" -c:a aac -b:a 192k";
+                } else {
+                    cmd << L" -c:a copy";
+                }
             }
             cmd << L" -avoid_negative_ts make_zero";
         }
@@ -482,7 +498,7 @@ bool CutterBackend::StartMergeCut(
 
     std::wstring finalOutput = request.customOutputPath;
     if (finalOutput.empty()) {
-        finalOutput = GenerateDefaultOutputPath(request.inputPath, request.suffix);
+        finalOutput = GenerateDefaultOutputPath(request.inputPath, request.suffix, L".mp4");
     }
 
     m_isCutting = true;
@@ -494,6 +510,11 @@ bool CutterBackend::StartMergeCut(
         fs::path tempDir = fs::path(tempPath) / L"SimpleVideoCutter_merge";
         std::error_code ec;
         fs::create_directories(tempDir, ec);
+
+        fs::path inP(request.inputPath);
+        std::wstring inExt = inP.extension().wstring();
+        for (auto& c : inExt) c = towlower(c);
+        bool reencodeAudio = (inExt == L".webm" || inExt == L".ogv" || inExt == L".avi" || inExt == L".wmv" || inExt == L".flv");
 
         std::vector<fs::path> tempParts;
         int total = static_cast<int>(request.segments.size());
@@ -519,6 +540,7 @@ bool CutterBackend::StartMergeCut(
                 << std::fixed << std::setprecision(3) << dur
                 << L" -c:v libx264 -crf " << crfVal << L" -preset ultrafast";
             if (request.muteAudio) cmd << L" -an";
+            else if (reencodeAudio) cmd << L" -c:a aac -b:a 192k";
             else cmd << L" -c:a copy";
             cmd << L" -avoid_negative_ts make_zero -y \"" << partPath.wstring() << L"\"";
 

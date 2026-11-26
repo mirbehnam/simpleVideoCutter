@@ -263,7 +263,7 @@
     const fmt = selectOutputFormat.value;
     const dotIdx = currentFileName.lastIndexOf('.');
     const stem = dotIdx !== -1 ? currentFileName.substring(0, dotIdx) : currentFileName;
-    let ext = dotIdx !== -1 ? currentFileName.substring(dotIdx) : '.mp4';
+    let ext = '.mp4';
     if (fmt === 'audio') ext = '.mp3';
     else if (fmt === 'gif') ext = '.gif';
 
