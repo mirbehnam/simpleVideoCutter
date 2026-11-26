@@ -1,46 +1,51 @@
-# تکنولوژی‌ها و پشته فنی Simple Video Cutter
+# تکنولوژی‌ها و معماری فنی Simple Video Cutter
 
-این سند فناوری‌ها، معماری نرم‌افزاری و کتابخانه‌های به کار رفته در توسعه پروژه را معرفی می‌کند.
-
----
-
-## ۱. زبان و کامپایلر
-- **زبان:** Modern C++ (C++20)
-- **کامپایلر:** Microsoft Visual C++ (MSVC cl.exe - x64)
-- **پلتفرم:** Windows 10 / Windows 11 (64-bit Architecture)
-- **فلگ‌های کامپایلر:**
-  - `/std:c++20` : استفاده از استانداردهای مدرن زبان سی‌پلاس‌پلاس
-  - `/EHsc` : مدل استاندارد مدیریت استثناءهای C++
-  - `/O2` : حداکثر سرعت و بهینه‌سازی کدهای باینری
-  - `/DUNICODE /D_UNICODE` : پشتیبانی از کاراکترهای یونیکد، فارسی و مسیرهای طولانی ویندوز
-  - `/SUBSYSTEM:WINDOWS` : اجرای کاملاً مستقل گرافیکی بدون باز شدن پنجره سیاه کنسول CMD
+این سند جزئیات فنی، کتابخانه‌ها، استانداردها و ابزارهای استفاده‌شده در پروژه را شرح می‌دهد.
 
 ---
 
-## ۲. رابط گرافیکی و شتاب‌دهنده سخت‌افزاری
-- **Win32 API & DWM (Desktop Window Manager):**
-  - مدیریت پنجره اصلی سیستم با `CreateWindowExW`.
-  - استفاده از صفت `DWMWA_USE_IMMERSIVE_DARK_MODE` برای یکپارچه‌سازی تم تیره پنجره با ویندوز ۱۱.
-  - پشتیبانی از دراگ نیتیو با توابع `DragAcceptFiles` و پیام‌های `WM_DROPFILES`.
+## ۱. هسته نیتیو و کامپایلر (C++20 / MSVC)
+- **زبان:** Modern C++ (`C++20`) با کتابخانه استاندارد (`std::filesystem`, `std::thread`, `std::mutex`, `std::atomic`, `std::regex`).
+- **کامپایلر و ابزارهای بیلد:** Microsoft Visual C++ (`cl.exe` x64) و Resource Compiler (`rc.exe`).
+- **فلگ‌های کامپایل:** `/std:c++20 /EHsc /O2 /W3 /DUNICODE /D_UNICODE` و لینک با `/SUBSYSTEM:WINDOWS` (اجرای بدون پنجره کنسول).
+
+---
+
+## ۲. رابط ویندوز و موتور رندر (Win32 API + WebView2)
+- **Win32 API & DWM:**
+  - ایجاد پنجره با `CreateWindowExW` و پشتیبانی از درگ نیتیو فایل (`WM_DROPFILES`).
+  - اعمال تم تیره نیتیو ویندوز ۱۱ با `DwmSetWindowAttribute` (`DWMWA_USE_IMMERSIVE_DARK_MODE`).
+  - استفاده از دیالوگ‌های استاندارد COM ویندوز (`IFileOpenDialog` و `IFileSaveDialog`).
+  - مدیریت فرایندهای پس‌زمینه با `CreateProcessW`، پرچم `CREATE_NO_WINDOW` و پایپ‌های I/O (`CreatePipe`).
 - **Microsoft Edge WebView2 SDK:**
-  - استفاده از جدیدترین موتور Chromium ادغام‌شده در ویندوز ۱۱ برای رندرینگ سریع و روان گرافیکی.
-  - رندرینگ شتاب‌یافته سخت‌افزاری با DirectX / Direct3D برای پخش ویدیو و انیمیشن‌ها در ۶۰/۱۲۰ فریم بر ثانیه.
-  - کتابخانه‌های رابط: `WebView2.h`, `WebView2Loader.dll`, `wrl/client.h`.
-- **کانال ارتباطی IPC (Inter-Process Communication):**
-  - پروتکل پیام‌رسانی غیرمسدودکننده دوطرفه بین C++ و رابط کاربری وب با `WebMessageReceived` و `PostWebMessageAsJson`.
+  - رندر رابط کاربری بر پایه Chromium با شتاب سخت‌افزاری DirectX.
+  - ارتباط دوطرفه JSON از طریق `WebMessageReceived` و `PostWebMessageAsJson`.
+  - صف پیام Thread-Safe با `PostMessageW(WM_APP_DISPATCH_JSON)` جهت تضمین اجرای تمام فراخوانی‌های COM/WebView2 روی ترد UI.
 
 ---
 
-## ۳. موتور پردازش مدیا و برش (Multimedia Engine)
-- **FFmpeg (v7.1.1 64-bit):**
-  - استفاده از موتور استریم کپی (`-c copy`) جهت برش بدون افت کیفیت و بدون انکود مجدد.
-  - هدایت فرایندها در پس‌زمینه با Windows Process API (`CreateProcessW`) و پایپ‌های ورودی/خروجی ناشناس (`CreatePipe`) برای ردگیری لحظه‌ای درصد پیشرفت بدون قفل شدن برنامه.
-- **FFprobe:**
-  - واکشی و استخراج ساختار کانتینرها، کدک‌ها و ابعاد ویدیو.
+## ۳. پردازش مالتی‌مدیا (FFmpeg & FFprobe)
+- **برش دقیق ویدیو (MP4):**
+  ```text
+  ffmpeg -i <input> -ss <start> -t <duration> -c:v libx264 -crf <16|18|22> -preset ultrafast [-c:a copy | -c:a aac -b:a 192k | -an] -avoid_negative_ts make_zero -y <output>
+  ```
+- **پشتیبانی از WebM دستی:** `libvpx` + `libopus` هنگام انتخاب پسوند `.webm`.
+- **استخراج صدا (MP3):** `-vn -c:a libmp3lame -q:a 2`.
+- **تبدیل به GIF:** فیلتر دو مرحله‌ای `palettegen` و `paletteuse` با `lanczos`.
+- **ادغام چند بخش (Merge):** برش موقت بخش‌ها در `%TEMP%\SimpleVideoCutter_merge` و اتصال با `-f concat -safe 0 -c copy`.
+- **ذخیره فریم (PNG):** `-ss <time> -i <input> -frames:v 1 -q:v 2`.
+- **استخراج متادیتا:** `ffprobe -v quiet -print_format json -show_format -show_streams`.
 
 ---
 
-## ۴. رابط فرانت‌اند (UI/UX Layer)
-- **HTML5 & Semantic Structure:** ساختار تمیز، استاندارد و متناسب با ویرایشگرهای حرفه‌ای ویدیو.
-- **CSS3 Modern Styles:** افکت‌های مدرن شیشه‌ای (Backdrop Filter Blur)، متغیرهای رنگی CSS، گرادیان‌های نئونی، طراحی کاملاً واکنش‌گرا (Responsive).
-- **JavaScript (ES6+):** مدیریت وضعیت پلیر، ترسیم بوم‌های بندانگشتی نوار تایم‌لاین با `CanvasRenderingContext2D`، سیستم هوشمند ردیابی و هدایت کادر شناور هندلرها و کلیدهای میانبر.
+## ۴. لایه رابط کاربری (Frontend)
+- **HTML5 / CSS3 / Vanilla ES6+ JavaScript:** بدون وابستگی به فریم‌ورک‌های سنگین، با سرعت لود آنی.
+- **Canvas API:** استخراج همگام ۱۶ تصویر بندانگشتی تایم‌لاین (`Filmstrip`) و رندر زنده کادر پیش‌نمایش شناور روی هندلرها.
+- **LocalStorage:** نگهداری لیست فایل‌های اخیر (`svc_recent_files_v1`).
+
+---
+
+## ۵. یکپارچه‌سازی ویندوز و بسته‌بندی (Setup)
+- **ثبت رجیستری ویندوز ۱۰/۱۱ (`HKCU`):** ثبت استاندارد در `Applications\SimpleVideoCutter.exe`، `RegisteredApplications`، `Capabilities\FileAssociations`، `OpenWithProgids`، `OpenWithList` و `SystemFileAssociations\video\shell\VideoCutter` همراه با `SHChangeNotify`.
+- **نصاب Inno Setup 7:** فشرده‌سازی LZMA2، نصب بدون نیاز به دسترسی Admin (`PrivilegesRequired=lowest`)، ساخت میانبرها و حذف کامل کلیدهای رجیستری هنگام Uninstall.
+- **مجوز:** GNU General Public License v3.0 (`GPL-3.0`).
