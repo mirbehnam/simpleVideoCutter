@@ -5,45 +5,66 @@
 #include <vector>
 
 namespace RegistryHelper {
+    inline void SetRegString(HKEY root, const std::wstring& subKey, const wchar_t* valueName, const std::wstring& data) {
+        HKEY hKey = NULL;
+        if (RegCreateKeyExW(root, subKey.c_str(), 0, NULL, REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &hKey, NULL) == ERROR_SUCCESS) {
+            RegSetValueExW(hKey, valueName, 0, REG_SZ, (const BYTE*)data.c_str(), (DWORD)((data.size() + 1) * sizeof(wchar_t)));
+            RegCloseKey(hKey);
+        }
+    }
+
     inline bool RegisterContextMenu(const std::wstring& exePath) {
-        std::wstring menuText = L"Open with Video Cutter";
+        std::wstring appName = L"Simple Video Cutter";
+        std::wstring menuText = L"Open with Simple Video Cutter";
         std::wstring cmdText = L"\"" + exePath + L"\" \"%1\"";
         std::wstring iconText = L"\"" + exePath + L"\",0";
 
-        // 1. Register in Application Open With List
-        HKEY hAppKey = NULL;
-        if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\SimpleVideoCutter.exe", 0, NULL, REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &hAppKey, NULL) == ERROR_SUCCESS) {
-            std::wstring friendlyName = L"Video Cutter";
-            RegSetValueExW(hAppKey, L"FriendlyAppName", 0, REG_SZ, (const BYTE*)friendlyName.c_str(), (DWORD)((friendlyName.size() + 1) * sizeof(wchar_t)));
-            
-            HKEY hAppCmd = NULL;
-            if (RegCreateKeyExW(hAppKey, L"shell\\open\\command", 0, NULL, REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &hAppCmd, NULL) == ERROR_SUCCESS) {
-                RegSetValueExW(hAppCmd, NULL, 0, REG_SZ, (const BYTE*)cmdText.c_str(), (DWORD)((cmdText.size() + 1) * sizeof(wchar_t)));
-                RegCloseKey(hAppCmd);
-            }
+        std::vector<std::wstring> exts = {
+            L".mp4", L".mkv", L".mov", L".avi", L".webm", L".ts", L".m4v", L".flv", L".wmv", L".mpg", L".mpeg"
+        };
 
-            HKEY hSupp = NULL;
-            if (RegCreateKeyExW(hAppKey, L"SupportedTypes", 0, NULL, REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &hSupp, NULL) == ERROR_SUCCESS) {
-                std::vector<std::wstring> exts = { L".mp4", L".mkv", L".mov", L".avi", L".webm", L".ts", L".m4v", L".flv", L".wmv" };
-                for (const auto& ext : exts) {
-                    RegSetValueExW(hSupp, ext.c_str(), 0, REG_SZ, (const BYTE*)L"", sizeof(wchar_t));
-                }
-                RegCloseKey(hSupp);
+        // 1. Register Application under HKCU\Software\Classes\Applications\SimpleVideoCutter.exe
+        std::wstring appBase = L"Software\\Classes\\Applications\\SimpleVideoCutter.exe";
+        SetRegString(HKEY_CURRENT_USER, appBase, L"FriendlyAppName", appName);
+        SetRegString(HKEY_CURRENT_USER, appBase + L"\\DefaultIcon", NULL, iconText);
+        SetRegString(HKEY_CURRENT_USER, appBase + L"\\shell\\open", NULL, menuText);
+        SetRegString(HKEY_CURRENT_USER, appBase + L"\\shell\\open", L"FriendlyAppName", appName);
+        SetRegString(HKEY_CURRENT_USER, appBase + L"\\shell\\open\\command", NULL, cmdText);
+
+        HKEY hSupp = NULL;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, (appBase + L"\\SupportedTypes").c_str(), 0, NULL, REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &hSupp, NULL) == ERROR_SUCCESS) {
+            for (const auto& ext : exts) {
+                RegSetValueExW(hSupp, ext.c_str(), 0, REG_SZ, (const BYTE*)L"", sizeof(wchar_t));
             }
-            RegCloseKey(hAppKey);
+            RegCloseKey(hSupp);
         }
 
-        // 2. Associate with video extensions in OpenWithList
-        std::vector<std::wstring> exts = { L".mp4", L".mkv", L".mov", L".avi", L".webm", L".ts", L".m4v", L".flv" };
+        // 2. Register ProgID for OpenWithProgids
+        std::wstring progId = L"SimpleVideoCutter.Video";
+        SetRegString(HKEY_CURRENT_USER, L"Software\\Classes\\" + progId, NULL, L"Video File (Simple Video Cutter)");
+        SetRegString(HKEY_CURRENT_USER, L"Software\\Classes\\" + progId, L"FriendlyTypeName", appName);
+        SetRegString(HKEY_CURRENT_USER, L"Software\\Classes\\" + progId + L"\\DefaultIcon", NULL, iconText);
+        SetRegString(HKEY_CURRENT_USER, L"Software\\Classes\\" + progId + L"\\shell\\open\\command", NULL, cmdText);
+
+        // 3. Official Windows RegisteredApplications + Capabilities (makes it appear reliably in Windows 11 "Open with")
+        std::wstring capBase = L"Software\\SimpleVideoCutter\\Capabilities";
+        SetRegString(HKEY_CURRENT_USER, capBase, L"ApplicationName", appName);
+        SetRegString(HKEY_CURRENT_USER, capBase, L"ApplicationDescription", L"Fast frame-accurate video cutter & trimmer");
         for (const auto& ext : exts) {
-            std::wstring owlPath = L"Software\\Classes\\" + ext + L"\\OpenWithList\\SimpleVideoCutter.exe";
+            SetRegString(HKEY_CURRENT_USER, capBase + L"\\FileAssociations", ext.c_str(), progId);
+        }
+        SetRegString(HKEY_CURRENT_USER, L"Software\\RegisteredApplications", L"SimpleVideoCutter", capBase);
+
+        // 4. Add to OpenWithList & OpenWithProgids for each video extension
+        for (const auto& ext : exts) {
             HKEY hOwl = NULL;
-            if (RegCreateKeyExW(HKEY_CURRENT_USER, owlPath.c_str(), 0, NULL, REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &hOwl, NULL) == ERROR_SUCCESS) {
+            if (RegCreateKeyExW(HKEY_CURRENT_USER, (L"Software\\Classes\\" + ext + L"\\OpenWithList\\SimpleVideoCutter.exe").c_str(), 0, NULL, REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &hOwl, NULL) == ERROR_SUCCESS) {
                 RegCloseKey(hOwl);
             }
+            SetRegString(HKEY_CURRENT_USER, L"Software\\Classes\\" + ext + L"\\OpenWithProgids", progId.c_str(), L"");
         }
 
-        // 3. Register Context Menu Verbs
+        // 5. Classic Right-Click Context Menu Verbs
         const std::wstring subKeys[] = {
             L"Software\\Classes\\SystemFileAssociations\\video\\shell\\VideoCutter",
             L"Software\\Classes\\SystemFileAssociations\\.mp4\\shell\\VideoCutter",
@@ -51,23 +72,12 @@ namespace RegistryHelper {
         };
 
         for (const auto& keyPath : subKeys) {
-            HKEY hKey = NULL;
-            if (RegCreateKeyExW(HKEY_CURRENT_USER, keyPath.c_str(), 0, NULL, REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &hKey, NULL) == ERROR_SUCCESS) {
-                RegSetValueExW(hKey, NULL, 0, REG_SZ, (const BYTE*)menuText.c_str(), (DWORD)((menuText.size() + 1) * sizeof(wchar_t)));
-                RegSetValueExW(hKey, L"Icon", 0, REG_SZ, (const BYTE*)iconText.c_str(), (DWORD)((iconText.size() + 1) * sizeof(wchar_t)));
-
-                HKEY hCmdKey = NULL;
-                if (RegCreateKeyExW(hKey, L"command", 0, NULL, REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &hCmdKey, NULL) == ERROR_SUCCESS) {
-                    RegSetValueExW(hCmdKey, NULL, 0, REG_SZ, (const BYTE*)cmdText.c_str(), (DWORD)((cmdText.size() + 1) * sizeof(wchar_t)));
-                    RegCloseKey(hCmdKey);
-                }
-                RegCloseKey(hKey);
-            }
+            SetRegString(HKEY_CURRENT_USER, keyPath, NULL, menuText);
+            SetRegString(HKEY_CURRENT_USER, keyPath, L"Icon", iconText);
+            SetRegString(HKEY_CURRENT_USER, keyPath + L"\\command", NULL, cmdText);
         }
 
-        // Notify Windows Explorer of association changes
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
-
         return true;
     }
 }
