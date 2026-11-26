@@ -80,4 +80,19 @@ namespace RegistryHelper {
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
         return true;
     }
+
+    inline std::wstring GetInstalledLanguage() {
+        HKEY hKey = NULL;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\SimpleVideoCutter", 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+            wchar_t buf[32] = {0};
+            DWORD bufSize = sizeof(buf);
+            DWORD type = 0;
+            if (RegQueryValueExW(hKey, L"Language", NULL, &type, (LPBYTE)buf, &bufSize) == ERROR_SUCCESS && type == REG_SZ) {
+                RegCloseKey(hKey);
+                return std::wstring(buf);
+            }
+            RegCloseKey(hKey);
+        }
+        return L"";
+    }
 }

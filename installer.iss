@@ -1,4 +1,4 @@
-; Simple Video Cutter Pro Studio - Inno Setup 7 Script
+; Simple Video Cutter Pro Studio - Multi-Language Inno Setup 7 Script
 
 #define MyAppName "Simple Video Cutter"
 #define MyAppVersion "2.0.0"
@@ -18,6 +18,7 @@ DisableDirPage=yes
 DisableReadyPage=yes
 AllowNoIcons=yes
 PrivilegesRequired=lowest
+ShowLanguageDialog=yes
 OutputDir=dist
 OutputBaseFilename=SimpleVideoCutter_Setup
 SetupIconFile=assets\app_icon.ico
@@ -29,6 +30,8 @@ ChangesAssociations=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "arabic"; MessagesFile: "compiler:Languages\Arabic.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -94,6 +97,60 @@ Root: HKCU; Subkey: "Software\Classes\.webm\OpenWithList\{#MyAppExeName}"; Flags
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\VideoCutter"; ValueType: string; ValueData: "Open with {#MyAppName}"; Flags: uninsdeletekey; Tasks: contextmenu
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\VideoCutter"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\{#MyAppExeName}"",0"; Flags: uninsdeletekey; Tasks: contextmenu
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\VideoCutter\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Flags: uninsdeletekey; Tasks: contextmenu
+
+; Clean up Language key on uninstall
+Root: HKCU; Subkey: "Software\SimpleVideoCutter"; Flags: uninsdeletekey
+
+[Code]
+var
+  AppLangPage: TInputOptionWizardPage;
+
+procedure InitializeWizard;
+begin
+  AppLangPage := CreateInputOptionPage(
+    wpWelcome,
+    'Select Application Language',
+    'Choose the default interface language for Simple Video Cutter',
+    'You can change this language anytime inside the application:',
+    True,
+    False
+  );
+  AppLangPage.Add('Persian (Farsi)');
+  AppLangPage.Add('English');
+  AppLangPage.Add('Arabic');
+  AppLangPage.Add('Russian');
+  AppLangPage.Add('Urdu');
+  AppLangPage.Add('Hindi');
+
+  if ActiveLanguage = 'arabic' then
+    AppLangPage.SelectedValueIndex := 2
+  else if ActiveLanguage = 'russian' then
+    AppLangPage.SelectedValueIndex := 3
+  else
+    AppLangPage.SelectedValueIndex := 0;
+end;
+
+function GetSelectedAppLangCode(): String;
+begin
+  case AppLangPage.SelectedValueIndex of
+    0: Result := 'fa';
+    1: Result := 'en';
+    2: Result := 'ar';
+    3: Result := 'ru';
+    4: Result := 'ur';
+    5: Result := 'hi';
+  else
+    Result := 'fa';
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    RegWriteStringValue(HKEY_CURRENT_USER, 'Software\SimpleVideoCutter', 'Language', GetSelectedAppLangCode());
+  end;
+end;
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

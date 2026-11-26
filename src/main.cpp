@@ -414,11 +414,18 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
                                 &token
                             );
 
-                            // Register NavigationCompleted Handler to load initial video if passed
+                            // Register NavigationCompleted Handler to apply Setup language & load initial video if passed
                             EventRegistrationToken navToken;
                             g_webview->add_NavigationCompleted(
                                 Callback<ICoreWebView2NavigationCompletedEventHandler>(
                                     [](ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
+                                        std::wstring regLang = RegistryHelper::GetInstalledLanguage();
+                                        if (!regLang.empty()) {
+                                            std::ostringstream langJson;
+                                            langJson << "{\"action\":\"set_language\",\"language\":\""
+                                                     << JsonHelper::escape(Utf16ToUtf8(regLang)) << "\"}";
+                                            PostJsonToWebview(langJson.str());
+                                        }
                                         if (!g_initialVideoPath.empty()) {
                                             std::wstring playable = g_cutter.PreparePlayablePath(g_initialVideoPath);
                                             std::string u8Path = Utf16ToUtf8(g_initialVideoPath);

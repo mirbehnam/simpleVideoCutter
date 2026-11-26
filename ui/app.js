@@ -142,6 +142,124 @@
 
   const SEG_COLORS = ['#3b82f6', '#8b5cf6', '#f59e0b', '#06b6d4', '#ec4899', '#10b981'];
   const RECENT_KEY = 'svc_recent_files_v1';
+  const LANG_KEY = 'svc_user_lang_v1';
+  const selectLanguage = document.getElementById('selectLanguage');
+  let currentLang = localStorage.getItem(LANG_KEY) || 'fa';
+
+  function t(key) {
+    const dict = (window.I18N_DATA && window.I18N_DATA[currentLang]) || (window.I18N_DATA && window.I18N_DATA.fa) || {};
+    return dict[key] || key;
+  }
+
+  function setText(sel, key) {
+    const el = document.querySelector(sel);
+    if (el) el.textContent = t(key);
+  }
+
+  function applyLanguage(lang, saveToStorage = false) {
+    if (!window.I18N_DATA || !window.I18N_DATA[lang]) lang = 'fa';
+    currentLang = lang;
+    if (saveToStorage) localStorage.setItem(LANG_KEY, lang);
+    if (selectLanguage) selectLanguage.value = lang;
+
+    const d = window.I18N_DATA[lang];
+    document.documentElement.lang = lang;
+    document.documentElement.dir = d.dir || 'rtl';
+
+    setText('#dropOverlay h2', 'dropTitle');
+    setText('#dropOverlay p', 'dropDesc');
+    setText('#shortcutsModal h3', 'shortcutsTitle');
+    const scRows = document.querySelectorAll('#shortcutsModal .shortcut-row span');
+    const scKeys = ['scSpace', 'scI', 'scO', 'scM', 'scArrows', 'scShiftArrows', 'scHomeEnd', 'scP', 'scCtrlS'];
+    scRows.forEach((sp, i) => { if (scKeys[i]) sp.textContent = t(scKeys[i]); });
+
+    const setBtnLabel = (btn, key) => {
+      if (!btn) return;
+      const svg = btn.querySelector('svg');
+      btn.textContent = '';
+      if (svg) btn.appendChild(svg);
+      btn.appendChild(document.createTextNode(' ' + t(key)));
+    };
+
+    setBtnLabel(btnRecentMenu, 'recentFiles');
+    setText('.recent-header span', 'recentHeader');
+    setText('#btnClearRecent', 'clear');
+    setBtnLabel(btnToggleBin, 'toggleBin');
+    setBtnLabel(btnShortcuts, 'shortcutsBtn');
+    setBtnLabel(btnOpenVideo, 'openVideo');
+
+    setText('#emptyState h3', 'emptyTitle');
+    setText('#emptyState p', 'emptyDesc');
+    setText('#btnEmptyBrowse', 'emptyBtn');
+    const feats = document.querySelectorAll('.features-grid .feat-pill');
+    ['feat1', 'feat2', 'feat3', 'feat4', 'feat5', 'feat6'].forEach((k, i) => {
+      if (feats[i]) feats[i].textContent = t(k);
+    });
+
+    const metaLbls = document.querySelectorAll('.meta-strip .meta-label');
+    ['metaFile', 'metaRes', 'metaFps', 'metaCodec', 'metaDur', 'metaSize'].forEach((k, i) => {
+      if (metaLbls[i]) metaLbls[i].textContent = t(k);
+    });
+
+    setText('.bin-title span:first-of-type', 'binTitle');
+    setText('#btnClearSegments', 'clearAll');
+    setBtnLabel(btnAddSegment, 'addSegment');
+    setBtnLabel(btnMergeSegments, 'mergeBtn');
+    setBtnLabel(btnExportAllSegments, 'exportAllBtn');
+    setBtnLabel(btnResetSelection, 'resetSelection');
+    setText('.zoom-label', 'zoomLabel');
+
+    setText('.start-box .point-header label', 'startLabel');
+    setText('.end-box .point-header label', 'endLabel');
+    setText('#btnSetStartCurrent', 'markNow');
+    setText('#btnSetEndCurrent', 'markNow');
+    setText('.summary-label', 'selDurLabel');
+
+    const optLbls = document.querySelectorAll('.export-options-row .option-item > label');
+    if (optLbls[0]) optLbls[0].textContent = t('fmtLabel');
+    if (optLbls[1]) optLbls[1].textContent = t('qualLabel');
+    if (optLbls[2]) optLbls[2].textContent = t('suffixLabel');
+
+    const fmtOpts = selectOutputFormat.querySelectorAll('option');
+    if (fmtOpts[0]) fmtOpts[0].textContent = t('fmtVideo');
+    if (fmtOpts[1]) fmtOpts[1].textContent = t('fmtAudio');
+    if (fmtOpts[2]) fmtOpts[2].textContent = t('fmtGif');
+
+    const qualOpts = selectQuality.querySelectorAll('option');
+    if (qualOpts[0]) qualOpts[0].textContent = t('qualHigh');
+    if (qualOpts[1]) qualOpts[1].textContent = t('qualBal');
+    if (qualOpts[2]) qualOpts[2].textContent = t('qualLow');
+
+    setText('#muteOptionWrap span', 'muteLabel');
+    setText('#btnChangeSavePath', 'changePath');
+    setBtnLabel(btnExecuteCut, 'executeCut');
+    setText('#btnCancelCut', 'cancel');
+    setText('#exportSuccessBox h4', 'cutSuccessTitle');
+    setText('#btnPlayExported', 'playFile');
+    setText('#btnOpenFolder', 'showInFolder');
+
+    const footerHints = document.querySelectorAll('.shortcuts-hint span');
+    const fKeys = [
+      ['Space:', 'footerSpace'],
+      ['I / O:', 'footerIO'],
+      ['M:', 'footerM'],
+      ['\u2190 / \u2192:', 'footerArrows'],
+      ['P:', 'footerP'],
+      ['Ctrl+S:', 'footerSave']
+    ];
+    footerHints.forEach((sp, i) => {
+      if (fKeys[i]) sp.innerHTML = `<strong>${fKeys[i][0]}</strong> ${t(fKeys[i][1])}`;
+    });
+
+    renderRecentList();
+    renderSegments();
+    updateSelectionUI();
+  }
+
+  if (selectLanguage) {
+    selectLanguage.addEventListener('change', (e) => applyLanguage(e.target.value, true));
+  }
+  applyLanguage(currentLang, false);
 
   function showToast(msg, durationMs = 2800) {
     const el = document.createElement('div');
@@ -206,7 +324,7 @@
     const list = getRecentFiles();
     recentList.innerHTML = '';
     if (list.length === 0) {
-      recentList.innerHTML = '<div class="recent-empty">موردی ثبت نشده است</div>';
+      recentList.innerHTML = `<div class="recent-empty">${t('recentEmpty')}</div>`;
       return;
     }
     list.forEach(path => {
@@ -439,7 +557,7 @@
     const diff = Math.max(0, endSec - startSec);
     selectedDuration.textContent = formatTime(diff);
     const pctSelected = duration > 0 ? ((diff / duration) * 100).toFixed(0) : 0;
-    selectedPercentTip.textContent = `${pctSelected}% از کل ویدیو | برش دقیق فریم به فریم`;
+    selectedPercentTip.textContent = `${pctSelected}% ${t('ofTotalVideo')}`;
   }
 
   btnSetStartCurrent.addEventListener('click', () => {
@@ -511,8 +629,8 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="bin-empty-icon">
             <rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18M15 3v18"/>
           </svg>
-          <p>هنوز بخشی اضافه نشده است</p>
-          <span>بازه دلخواه را روی تایم‌لاین مشخص کرده و دکمه «افزودن بازه فعلی» را بزنید.</span>
+          <p>${t('binEmptyTitle')}</p>
+          <span>${t('binEmptyDesc')}</span>
         </div>`;
       return;
     }
@@ -596,7 +714,7 @@
     const color = SEG_COLORS[(segIdCounter - 1) % SEG_COLORS.length];
     const newSeg = {
       id: segIdCounter,
-      name: `بخش ${String(segIdCounter).padStart(2, '0')}`,
+      name: `${t('segPrefix')} ${String(segIdCounter).padStart(2, '0')}`,
       start: startSec,
       end: endSec,
       color
@@ -605,7 +723,7 @@
     segments.push(newSeg);
     activeSegmentId = newSeg.id;
     renderSegments();
-    showToast(`«${newSeg.name}» به لیست برش‌ها اضافه شد`);
+    showToast(`${newSeg.name} - ${t('toastSegAdded')}`);
   });
 
   btnClearSegments.addEventListener('click', () => {
@@ -696,13 +814,13 @@
     if (duration <= 0) return;
     floatingPreview.classList.remove('hidden');
     if (handleType === 'start') {
-      previewBubbleRole.textContent = 'نقطه شروع (IN)';
+      previewBubbleRole.textContent = t('bubbleStart');
       previewBubbleRole.style.color = 'var(--accent-green)';
     } else if (handleType === 'end') {
-      previewBubbleRole.textContent = 'نقطه پایان (OUT)';
+      previewBubbleRole.textContent = t('bubbleEnd');
       previewBubbleRole.style.color = 'var(--accent-rose)';
     } else {
-      previewBubbleRole.textContent = 'پیش‌نمایش';
+      previewBubbleRole.textContent = t('bubbleScrub');
       previewBubbleRole.style.color = 'var(--accent-cyan)';
     }
     previewBubbleTime.textContent = formatTime(timeSec);
@@ -888,7 +1006,11 @@
       const data = event.data;
       if (!data) return;
 
-      if (data.action === 'file_selected' && data.filePath) {
+      if (data.action === 'set_language' && data.language) {
+        if (!localStorage.getItem(LANG_KEY)) {
+          applyLanguage(data.language, false);
+        }
+      } else if (data.action === 'file_selected' && data.filePath) {
         loadVideoFile(data.filePath, null, data.playablePath || '');
       } else if (data.action === 'metadata_loaded' && data.success) {
         if (data.fileSizeBytes > 0) {
@@ -904,7 +1026,7 @@
         const ac = (data.audioCodec || '').toUpperCase();
         if (vc || ac) metaCodec.textContent = ac ? `${vc} / ${ac}` : vc;
       } else if (data.action === 'frame_captured' && data.outputPath) {
-        showToast('تصویر فریم فعلی با کیفیت اصلی (PNG) ذخیره شد');
+        showToast(t('toastPngSaved'));
         lastExportedPath = data.outputPath;
       } else if (data.action === 'save_path_selected' && data.filePath) {
         customSavePath = data.filePath;
