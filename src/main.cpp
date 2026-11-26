@@ -173,6 +173,56 @@ static void HandleWebMessage(const std::wstring& messageRaw) {
             }
         );
     }
+    else if (action == "merge_segments") {
+        MergeRequest req;
+        req.inputPath = Utf8ToUtf16(JsonHelper::getString(msg, "inputPath"));
+        std::string sfx = JsonHelper::getString(msg, "suffix");
+        req.suffix = sfx.empty() ? L"_merged" : Utf8ToUtf16(sfx);
+        std::string customOut = JsonHelper::getString(msg, "customOutputPath");
+        req.customOutputPath = customOut.empty() ? L"" : Utf8ToUtf16(customOut);
+        req.muteAudio = JsonHelper::getBool(msg, "muteAudio", false);
+        req.crf = JsonHelper::getInt(msg, "crf", 18);
+
+        size_t segPos = msg.find("\"segments\"");
+        if (segPos != std::string::npos) {
+            size_t pos = segPos;
+            while ((pos = msg.find('{', pos)) != std::string::npos) {
+                size_t endBrace = msg.find('}', pos);
+                if (endBrace == std::string::npos) break;
+                std::string obj = msg.substr(pos, endBrace - pos + 1);
+                CutSegment seg;
+                seg.startTime = JsonHelper::getDouble(obj, "start", -1.0);
+                seg.endTime = JsonHelper::getDouble(obj, "end", -1.0);
+                if (seg.startTime >= 0.0 && seg.endTime > seg.startTime) {
+                    req.segments.push_back(seg);
+                }
+                pos = endBrace + 1;
+            }
+        }
+
+        g_cutter.StartMergeCut(
+            req,
+            [](double percent, const std::string& status) {
+                std::ostringstream json;
+                json << "{\"action\":\"cut_progress\",\"percent\":" << percent
+                     << ",\"status\":\"" << JsonHelper::escape(status) << "\"}";
+                PostJsonToWebview(json.str());
+            },
+            [](bool success, const std::wstring& outPath, const std::string& err) {
+                if (success) {
+                    std::ostringstream json;
+                    json << "{\"action\":\"cut_complete\",\"outputPath\":\""
+                         << JsonHelper::escape(Utf16ToUtf8(outPath)) << "\"}";
+                    PostJsonToWebview(json.str());
+                } else {
+                    std::ostringstream json;
+                    json << "{\"action\":\"cut_error\",\"error\":\""
+                         << JsonHelper::escape(err) << "\"}";
+                    PostJsonToWebview(json.str());
+                }
+            }
+        );
+    }
     else if (action == "cancel_cut") {
         g_cutter.CancelCurrentCut();
     }

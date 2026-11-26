@@ -462,6 +462,119 @@ bool CutterBackend::StartCut(
     return true;
 }
 
+bool CutterBackend::StartMergeCut(
+    const MergeRequest& request,
+    std::function<void(double percent, const std::string& status)> onProgress,
+    std::function<void(bool success, const std::wstring& outputPath, const std::string& errorMsg)> onComplete
+) {
+    if (m_isCutting) {
+        if (onComplete) onComplete(false, L"", "Another operation is already running.");
+        return false;
+    }
+    if (m_ffmpegPath.empty() || !fs::exists(m_ffmpegPath) || !fs::exists(request.inputPath)) {
+        if (onComplete) onComplete(false, L"", "FFmpeg or input video not found.");
+        return false;
+    }
+    if (request.segments.empty()) {
+        if (onComplete) onComplete(false, L"", "No segments provided to merge.");
+        return false;
+    }
+
+    std::wstring finalOutput = request.customOutputPath;
+    if (finalOutput.empty()) {
+        finalOutput = GenerateDefaultOutputPath(request.inputPath, request.suffix);
+    }
+
+    m_isCutting = true;
+    m_cancelRequested = false;
+
+    std::thread([this, request, finalOutput, onProgress, onComplete]() {
+        wchar_t tempPath[MAX_PATH];
+        GetTempPathW(MAX_PATH, tempPath);
+        fs::path tempDir = fs::path(tempPath) / L"SimpleVideoCutter_merge";
+        std::error_code ec;
+        fs::create_directories(tempDir, ec);
+
+        std::vector<fs::path> tempParts;
+        int total = static_cast<int>(request.segments.size());
+        int crfVal = (request.crf >= 10 && request.crf <= 30) ? request.crf : 18;
+
+        for (int i = 0; i < total; ++i) {
+            if (m_cancelRequested) break;
+            const auto& seg = request.segments[i];
+            double dur = seg.endTime - seg.startTime;
+            if (dur <= 0.0) continue;
+
+            if (onProgress) {
+                double pct = (static_cast<double>(i) / (total + 1)) * 100.0;
+                onProgress(pct, "Encoding segment " + std::to_string(i + 1) + " of " + std::to_string(total) + "...");
+            }
+
+            fs::path partPath = tempDir / (L"part_" + std::to_wstring(i) + L".mp4");
+            std::wostringstream cmd;
+            cmd << L"\"" << m_ffmpegPath << L"\" -hide_banner -v error -i \""
+                << request.inputPath << L"\" -ss "
+                << std::fixed << std::setprecision(3) << seg.startTime
+                << L" -t "
+                << std::fixed << std::setprecision(3) << dur
+                << L" -c:v libx264 -crf " << crfVal << L" -preset ultrafast";
+            if (request.muteAudio) cmd << L" -an";
+            else cmd << L" -c:a copy";
+            cmd << L" -avoid_negative_ts make_zero -y \"" << partPath.wstring() << L"\"";
+
+            RunHiddenCommandOutput(cmd.str());
+            if (fs::exists(partPath)) {
+                tempParts.push_back(partPath);
+            }
+        }
+
+        if (m_cancelRequested || tempParts.empty()) {
+            for (const auto& p : tempParts) fs::remove(p, ec);
+            m_isCutting = false;
+            if (onComplete) onComplete(false, L"", m_cancelRequested ? "Cancelled by user." : "Failed to prepare segments.");
+            return;
+        }
+
+        if (onProgress) {
+            onProgress(90.0, "Merging segments...");
+        }
+
+        fs::path listFile = tempDir / L"concat_list.txt";
+        {
+            HANDLE hFile = CreateFileW(listFile.wstring().c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (hFile != INVALID_HANDLE_VALUE) {
+                for (const auto& p : tempParts) {
+                    std::wstring line = L"file '" + p.wstring() + L"'\r\n";
+                    int sz = WideCharToMultiByte(CP_UTF8, 0, line.c_str(), (int)line.size(), NULL, 0, NULL, NULL);
+                    std::string u8(sz, 0);
+                    WideCharToMultiByte(CP_UTF8, 0, line.c_str(), (int)line.size(), &u8[0], sz, NULL, NULL);
+                    DWORD written = 0;
+                    WriteFile(hFile, u8.data(), (DWORD)u8.size(), &written, NULL);
+                }
+                CloseHandle(hFile);
+            }
+        }
+
+        std::wostringstream mergeCmd;
+        mergeCmd << L"\"" << m_ffmpegPath << L"\" -hide_banner -v error -f concat -safe 0 -i \""
+                 << listFile.wstring() << L"\" -c copy -y \"" << finalOutput << L"\"";
+        std::string err = RunHiddenCommandOutput(mergeCmd.str());
+
+        for (const auto& p : tempParts) fs::remove(p, ec);
+        fs::remove(listFile, ec);
+        m_isCutting = false;
+
+        if (fs::exists(finalOutput)) {
+            if (onProgress) onProgress(100.0, "Complete!");
+            if (onComplete) onComplete(true, finalOutput, "");
+        } else {
+            if (onComplete) onComplete(false, L"", err.empty() ? "Failed to merge segments." : err);
+        }
+    }).detach();
+
+    return true;
+}
+
 void CutterBackend::CaptureFrameAsync(
     const std::wstring& inputPath,
     double timeSec,

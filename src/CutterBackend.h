@@ -6,6 +6,12 @@
 #include <atomic>
 #include <windows.h>
 
+struct CutSegment {
+    double startTime = 0.0;
+    double endTime = 0.0;
+    std::wstring label;
+};
+
 struct CutRequest {
     std::wstring inputPath;
     double startTime = 0.0;
@@ -15,6 +21,15 @@ struct CutRequest {
     bool muteAudio = false;
     bool audioOnly = false;
     bool exportGif = false;
+    int crf = 18;
+};
+
+struct MergeRequest {
+    std::wstring inputPath;
+    std::vector<CutSegment> segments;
+    std::wstring suffix = L"_merged";
+    std::wstring customOutputPath;
+    bool muteAudio = false;
     int crf = 18;
 };
 
@@ -52,6 +67,12 @@ public:
 
     bool StartCut(
         const CutRequest& request,
+        std::function<void(double percent, const std::string& status)> onProgress,
+        std::function<void(bool success, const std::wstring& outputPath, const std::string& errorMsg)> onComplete
+    );
+
+    bool StartMergeCut(
+        const MergeRequest& request,
         std::function<void(double percent, const std::string& status)> onProgress,
         std::function<void(bool success, const std::wstring& outputPath, const std::string& errorMsg)> onComplete
     );

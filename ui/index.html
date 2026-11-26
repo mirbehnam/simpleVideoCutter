@@ -27,13 +27,14 @@
   <div id="shortcutsModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>⌨️ میانبرهای صفحه‌کلید</h3>
+        <h3>میانبرهای صفحه‌کلید</h3>
         <button id="btnCloseShortcuts" class="icon-close-btn" title="بستن">&times;</button>
       </div>
       <div class="shortcuts-grid">
         <div class="shortcut-row"><kbd>Space</kbd><span>پخش / توقف ویدیو</span></div>
         <div class="shortcut-row"><kbd>I</kbd><span>ثبت نقطه شروع (Mark In)</span></div>
         <div class="shortcut-row"><kbd>O</kbd><span>ثبت نقطه پایان (Mark Out)</span></div>
+        <div class="shortcut-row"><kbd>M</kbd><span>افزودن بازه فعلی به لیست برش‌ها</span></div>
         <div class="shortcut-row"><kbd>&larr; / &rarr;</kbd><span>حرکت فریم به فریم</span></div>
         <div class="shortcut-row"><kbd>Shift + &larr;/&rarr;</kbd><span>پرش ۱ ثانیه‌ای به عقب / جلو</span></div>
         <div class="shortcut-row"><kbd>Home / End</kbd><span>پرش به نقطه شروع / پایان کات</span></div>
@@ -84,8 +85,20 @@
           </div>
         </div>
 
+        <button id="btnToggleBin" class="btn btn-secondary btn-sm hidden" title="نمایش / مخفی کردن پنل بخش‌های برش">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="btn-icon">
+            <rect width="18" height="18" x="3" y="3" rx="2"/>
+            <path d="M15 3v18"/>
+          </svg>
+          پنل بخش‌ها
+        </button>
+
         <button id="btnShortcuts" class="btn btn-secondary btn-sm" title="راهنمای کلیدهای میانبر">
-          ⌨️ میانبرها
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="btn-icon">
+            <rect width="20" height="16" x="2" y="4" rx="2"/>
+            <path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/>
+          </svg>
+          میانبرها
         </button>
 
         <button id="btnOpenVideo" class="btn btn-primary btn-sm">
@@ -113,128 +126,176 @@
           <h3>استودیوی برش سریع ویدیو</h3>
           <p>یک فایل ویدیویی را به این پنجره <strong>دراگ کنید</strong> یا از دکمه زیر فایل خود را انتخاب نمایید</p>
           <button id="btnEmptyBrowse" class="btn btn-cut">
-            انتخاب فایل ویدیو...
+            انتخاب فایل ویدیو
           </button>
 
           <div class="features-grid">
-            <div class="feat-pill">🎯 برش دقیق فریم به فریم</div>
-            <div class="feat-pill">🎞️ نوار تایم‌لاین بندانگشتی + زوم</div>
-            <div class="feat-pill">🔍 پیش‌نمایش شناور روی هندلرها</div>
-            <div class="feat-pill">📑 پشتیبانی از چند بخش برش (Multi-Cut)</div>
-            <div class="feat-pill">🎵 خروجی MP4 / MP3 / GIF</div>
-            <div class="feat-pill">📸 ذخیره فریم با کیفیت اصلی (PNG)</div>
+            <div class="feat-pill">برش دقیق فریم به فریم</div>
+            <div class="feat-pill">نوار تایم‌لاین بندانگشتی و بزرگ‌نمایی</div>
+            <div class="feat-pill">پیش‌نمایش شناور روی هندلرها</div>
+            <div class="feat-pill">لیست برش چندبخشی و ادغام ویدیو</div>
+            <div class="feat-pill">خروجی MP4 / MP3 / GIF</div>
+            <div class="feat-pill">ذخیره فریم با کیفیت اصلی (PNG)</div>
           </div>
         </div>
       </section>
 
       <!-- Video Player & Cutting Studio (Active State) -->
       <section id="studioView" class="studio-view hidden">
-        <!-- Video Preview Display -->
-        <div class="video-stage">
-          <div class="video-wrapper">
-            <video id="mainVideo" preload="auto" playsinline></video>
-            <video id="thumbWorkerVideo" preload="auto" muted class="hidden-worker"></video>
-            <canvas id="thumbCanvas" class="hidden-worker"></canvas>
+        <!-- Upper NLE Split Area: Video Player + Cut Bin Sidebar -->
+        <div class="nle-top-split">
+          <div class="nle-player-col">
+            <!-- Video Preview Display -->
+            <div class="video-stage">
+              <div class="video-wrapper">
+                <video id="mainVideo" preload="auto" playsinline></video>
+                <video id="thumbWorkerVideo" preload="auto" muted class="hidden-worker"></video>
+                <canvas id="thumbCanvas" class="hidden-worker"></canvas>
+              </div>
+            </div>
 
-            <!-- Quick Overlay Badges -->
-            <div id="playStateBadge" class="play-state-badge hidden">
-              <svg viewBox="0 0 24 24" fill="currentColor">
-                <polygon points="5 3 19 12 5 21 5 3"/>
-              </svg>
+            <!-- Pro Metadata Strip -->
+            <div class="meta-strip">
+              <div class="meta-chip">
+                <span class="meta-label">فایل:</span>
+                <span id="metaFileName" class="meta-val" title="">-</span>
+              </div>
+              <div class="meta-chip">
+                <span class="meta-label">رزولوشن:</span>
+                <span id="metaResolution" class="meta-val">-</span>
+              </div>
+              <div class="meta-chip">
+                <span class="meta-label">نرخ فریم:</span>
+                <span id="metaFps" class="meta-val">-</span>
+              </div>
+              <div class="meta-chip">
+                <span class="meta-label">کدک:</span>
+                <span id="metaCodec" class="meta-val">-</span>
+              </div>
+              <div class="meta-chip">
+                <span class="meta-label">مدت کل:</span>
+                <span id="metaDuration" class="meta-val">-</span>
+              </div>
+              <div class="meta-chip">
+                <span class="meta-label">حجم:</span>
+                <span id="metaSize" class="meta-val">-</span>
+              </div>
+            </div>
+
+            <!-- Transport & Player Controls Bar -->
+            <div class="player-controls">
+              <div class="ctrl-group">
+                <button id="btnPlayPause" class="ctrl-btn primary-play" title="پخش / توقف (Space)">
+                  <svg id="iconPlay" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                  <svg id="iconPause" viewBox="0 0 24 24" fill="currentColor" class="hidden"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                </button>
+                <button id="btnBack5s" class="ctrl-btn text-btn" title="۵ ثانیه به عقب">-5s</button>
+                <button id="btnBack1s" class="ctrl-btn text-btn" title="۱ ثانیه به عقب">-1s</button>
+                <button id="btnPrevFrame" class="ctrl-btn" title="یک فریم به عقب (&larr;)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>
+                </button>
+                <button id="btnNextFrame" class="ctrl-btn" title="یک فریم به جلو (&rarr;)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg>
+                </button>
+                <button id="btnFwd1s" class="ctrl-btn text-btn" title="۱ ثانیه به جلو">+1s</button>
+                <button id="btnFwd5s" class="ctrl-btn text-btn" title="۵ ثانیه به جلو">+5s</button>
+              </div>
+
+              <div class="ctrl-group center-timecode">
+                <span id="timecodeCurrent" class="timecode-display">00:00:00.000</span>
+                <span class="timecode-sep">/</span>
+                <span id="timecodeTotal" class="timecode-display muted">00:00:00.000</span>
+              </div>
+
+              <div class="ctrl-group">
+                <select id="selectSpeed" class="speed-select" title="سرعت پخش">
+                  <option value="0.25">0.25x</option>
+                  <option value="0.5">0.5x</option>
+                  <option value="1" selected>1.0x</option>
+                  <option value="1.5">1.5x</option>
+                  <option value="2">2.0x</option>
+                </select>
+                <button id="btnSnapshot" class="ctrl-btn" title="ذخیره عکس از این فریم به صورت PNG (کلید P)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+                </button>
+                <button id="btnJumpStart" class="ctrl-btn" title="پرش به نقطه شروع (Home)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+                </button>
+                <button id="btnJumpEnd" class="ctrl-btn" title="پرش به نقطه پایان (End)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+                </button>
+                <button id="btnLoop" class="ctrl-btn" title="پخش تکراری محدوده کات">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+                </button>
+                <div class="volume-box">
+                  <button id="btnMute" class="ctrl-btn" title="قطع/وصل صدا">
+                    <svg id="iconVol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                  </button>
+                  <input type="range" id="volSlider" min="0" max="1" step="0.05" value="1" class="vol-slider">
+                </div>
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- Pro Metadata Strip -->
-        <div class="meta-strip">
-          <div class="meta-chip">
-            <span class="meta-label">فایل:</span>
-            <span id="metaFileName" class="meta-val" title="">-</span>
-          </div>
-          <div class="meta-chip">
-            <span class="meta-label">رزولوشن:</span>
-            <span id="metaResolution" class="meta-val">-</span>
-          </div>
-          <div class="meta-chip">
-            <span class="meta-label">نرخ فریم:</span>
-            <span id="metaFps" class="meta-val">-</span>
-          </div>
-          <div class="meta-chip">
-            <span class="meta-label">کدک:</span>
-            <span id="metaCodec" class="meta-val">-</span>
-          </div>
-          <div class="meta-chip">
-            <span class="meta-label">مدت کل:</span>
-            <span id="metaDuration" class="meta-val">-</span>
-          </div>
-          <div class="meta-chip">
-            <span class="meta-label">حجم:</span>
-            <span id="metaSize" class="meta-val">-</span>
-          </div>
-        </div>
+          <!-- Professional Cut Bin / Segments Sidebar -->
+          <aside id="segmentsBin" class="segments-bin">
+            <div class="bin-header">
+              <div class="bin-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="bin-icon">
+                  <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+                  <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+                </svg>
+                <span>بخش‌های برش</span>
+                <span id="segmentsCount" class="bin-badge">0</span>
+              </div>
+              <button id="btnClearSegments" class="link-btn danger-link hidden" title="حذف همه بخش‌ها">پاکسازی</button>
+            </div>
 
-        <!-- Transport & Player Controls Bar -->
-        <div class="player-controls">
-          <div class="ctrl-group">
-            <button id="btnPlayPause" class="ctrl-btn primary-play" title="پخش / توقف (Space)">
-              <svg id="iconPlay" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-              <svg id="iconPause" viewBox="0 0 24 24" fill="currentColor" class="hidden"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-            </button>
-            <button id="btnBack5s" class="ctrl-btn text-btn" title="۵ ثانیه به عقب">-5s</button>
-            <button id="btnBack1s" class="ctrl-btn text-btn" title="۱ ثانیه به عقب">-1s</button>
-            <button id="btnPrevFrame" class="ctrl-btn" title="یک فریم به عقب (&larr;)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>
-            </button>
-            <button id="btnNextFrame" class="ctrl-btn" title="یک فریم به جلو (&rarr;)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg>
-            </button>
-            <button id="btnFwd1s" class="ctrl-btn text-btn" title="۱ ثانیه به جلو">+1s</button>
-            <button id="btnFwd5s" class="ctrl-btn text-btn" title="۵ ثانیه به جلو">+5s</button>
-          </div>
-
-          <div class="ctrl-group center-timecode">
-            <span id="timecodeCurrent" class="timecode-display">00:00:00.000</span>
-            <span class="timecode-sep">/</span>
-            <span id="timecodeTotal" class="timecode-display muted">00:00:00.000</span>
-          </div>
-
-          <div class="ctrl-group">
-            <select id="selectSpeed" class="speed-select" title="سرعت پخش">
-              <option value="0.25">0.25x</option>
-              <option value="0.5">0.5x</option>
-              <option value="1" selected>1.0x</option>
-              <option value="1.5">1.5x</option>
-              <option value="2">2.0x</option>
-            </select>
-            <button id="btnSnapshot" class="ctrl-btn" title="ذخیره عکس از این فریم به صورت PNG (کلید P)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
-            </button>
-            <button id="btnJumpStart" class="ctrl-btn" title="پرش به نقطه شروع (Home)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
-            </button>
-            <button id="btnJumpEnd" class="ctrl-btn" title="پرش به نقطه پایان (End)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
-            </button>
-            <button id="btnLoop" class="ctrl-btn" title="پخش تکراری محدوده کات">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
-            </button>
-            <div class="volume-box">
-              <button id="btnMute" class="ctrl-btn" title="قطع/وصل صدا">
-                <svg id="iconVol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+            <div class="bin-toolbar">
+              <button id="btnAddSegment" class="btn btn-accent btn-sm bin-add-btn" title="افزودن بازه فعلی تایم‌لاین به لیست (کلید M)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" class="btn-icon">
+                  <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                </svg>
+                افزودن بازه فعلی
               </button>
-              <input type="range" id="volSlider" min="0" max="1" step="0.05" value="1" class="vol-slider">
             </div>
-          </div>
+
+            <div id="segmentsList" class="bin-list">
+              <div class="bin-empty">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="bin-empty-icon">
+                  <rect width="18" height="18" x="3" y="3" rx="2"/>
+                  <path d="M9 3v18M15 3v18"/>
+                </svg>
+                <p>هنوز بخشی اضافه نشده است</p>
+                <span>بازه دلخواه را روی تایم‌لاین مشخص کرده و دکمه «افزودن بازه فعلی» را بزنید.</span>
+              </div>
+            </div>
+
+            <div id="binFooter" class="bin-footer hidden">
+              <button id="btnMergeSegments" class="btn btn-primary btn-sm bin-action-btn" title="ادغام تمام بخش‌های لیست در یک فایل ویدیوی یکپارچه">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="btn-icon">
+                  <path d="M8 6l4-4 4 4"/><path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22"/><path d="m20 22-5-5"/>
+                </svg>
+                ادغام و خروجی یکپارچه
+              </button>
+              <button id="btnExportAllSegments" class="btn btn-secondary btn-sm bin-action-btn" title="ذخیره جداگانه هر بخش در فایل مجزا">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="btn-icon">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                خروجی جداگانه همه بخش‌ها
+              </button>
+            </div>
+          </aside>
         </div>
 
-        <!-- Timeline Toolbar (Zoom & Quick Segments) -->
+        <!-- Timeline Toolbar (Zoom & Reset) -->
         <div class="timeline-toolbar">
           <div class="tl-tools-group">
-            <button id="btnAddSegment" class="btn btn-xs btn-outline" title="افزودن محدوده فعلی به لیست برش‌های چندتایی">
-              ➕ افزودن به لیست برش
-            </button>
             <button id="btnResetSelection" class="btn btn-xs btn-outline" title="بازنشانی محدوده به کل ویدیو">
-              ↺ بازنشانی محدوده
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="btn-icon-xs">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+              </svg>
+              بازنشانی محدوده
             </button>
           </div>
           <div class="tl-zoom-group">
@@ -246,7 +307,7 @@
           </div>
         </div>
 
-        <!-- Timeline Section with Ruler, Filmstrip & Handles -->
+        <!-- Timeline Section with Ruler, Filmstrip, Segment Blocks & Handles -->
         <div class="timeline-viewport" id="timelineViewport">
           <div class="timeline-container" id="timelineContainer">
             <!-- Floating Handle Preview Tooltip -->
@@ -267,6 +328,7 @@
             <!-- Main Timeline Track -->
             <div id="timelineTrack" class="timeline-track">
               <div id="filmstripStrip" class="filmstrip-strip"></div>
+              <div id="timelineSegmentsLayer" class="timeline-segments-layer"></div>
               <div id="shadeLeft" class="timeline-shade shade-left"></div>
               <div id="shadeRight" class="timeline-shade shade-right"></div>
               <div id="selectionRegion" class="selection-region"></div>
@@ -279,29 +341,17 @@
 
               <!-- Start Handle (In Point) -->
               <div id="handleStart" class="cut-handle handle-start" title="بکشید یا دکمه I را بزنید">
-                <div class="handle-tag">شروع [IN]</div>
+                <div class="handle-tag">IN</div>
                 <div class="handle-grip"><span></span><span></span></div>
               </div>
 
               <!-- End Handle (Out Point) -->
               <div id="handleEnd" class="cut-handle handle-end" title="بکشید یا دکمه O را بزنید">
-                <div class="handle-tag">پایان [OUT]</div>
+                <div class="handle-tag">OUT</div>
                 <div class="handle-grip"><span></span><span></span></div>
               </div>
             </div>
           </div>
-        </div>
-
-        <!-- Saved Segments Queue (Shown when segments >= 1) -->
-        <div id="segmentsBar" class="segments-bar hidden">
-          <div class="segments-header">
-            <span>📑 لیست بخش‌های آماده برش (<span id="segmentsCount">0</span>)</span>
-            <div class="segments-actions">
-              <button id="btnClearSegments" class="link-btn danger-link">پاک کردن لیست</button>
-              <button id="btnExportAllSegments" class="btn btn-xs btn-accent">⚡ برش یکجای همه بخش‌ها</button>
-            </div>
-          </div>
-          <div id="segmentsList" class="segments-list"></div>
         </div>
 
         <!-- Precision Cut Points Editor & Export Panel -->
@@ -318,7 +368,7 @@
                 <input type="text" id="inputStartTime" class="time-input" value="00:00:00.000" spellcheck="false">
                 <button id="btnStartPlusFrame" class="nudge-btn" title="+1 فریم">+</button>
                 <button id="btnSetStartCurrent" class="btn btn-sm btn-outline" title="تنظیم با موقعیت فعلی پلیر (کلید I)">
-                  📍 ثبت این لحظه
+                  ثبت این لحظه
                 </button>
               </div>
             </div>
@@ -341,7 +391,7 @@
                 <input type="text" id="inputEndTime" class="time-input" value="00:00:00.000" spellcheck="false">
                 <button id="btnEndPlusFrame" class="nudge-btn" title="+1 فریم">+</button>
                 <button id="btnSetEndCurrent" class="btn btn-sm btn-outline" title="تنظیم با موقعیت فعلی پلیر (کلید O)">
-                  📍 ثبت این لحظه
+                  ثبت این لحظه
                 </button>
               </div>
             </div>
@@ -353,9 +403,9 @@
               <div class="option-item">
                 <label>فرمت:</label>
                 <select id="selectOutputFormat" class="studio-select">
-                  <option value="video" selected>🎬 ویدیو (MP4)</option>
-                  <option value="audio">🎵 فقط صدا (MP3)</option>
-                  <option value="gif">🎞️ تصویر متحرک (GIF)</option>
+                  <option value="video" selected>ویدیو (MP4)</option>
+                  <option value="audio">فقط صدا (MP3)</option>
+                  <option value="gif">تصویر متحرک (GIF)</option>
                 </select>
               </div>
 
@@ -370,7 +420,7 @@
 
               <label class="toggle-chip" id="muteOptionWrap" title="حذف کامل صدای ویدیو در خروجی">
                 <input type="checkbox" id="chkMuteAudio">
-                <span>🔇 بدون صدا</span>
+                <span>بدون صدا (Mute)</span>
               </label>
 
               <div class="option-item suffix-wrap">
@@ -420,7 +470,7 @@
               </svg>
             </div>
             <div class="success-info">
-              <h4>عملیات برش با موفقیت انجام شد!</h4>
+              <h4>عملیات با موفقیت انجام شد</h4>
               <p id="successPathText" class="success-path"></p>
             </div>
             <div class="success-actions">
@@ -437,6 +487,7 @@
       <div class="shortcuts-hint">
         <span><strong>Space:</strong> پخش/توقف</span>
         <span><strong>I / O:</strong> شروع / پایان</span>
+        <span><strong>M:</strong> افزودن بخش</span>
         <span><strong>&larr; / &rarr;:</strong> فریم به فریم</span>
         <span><strong>P:</strong> عکس از فریم</span>
         <span><strong>Ctrl+S:</strong> ذخیره</span>
