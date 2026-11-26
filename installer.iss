@@ -29,9 +29,12 @@ WizardStyle=modern dynamic
 ChangesAssociations=yes
 
 [Languages]
+Name: "persian"; MessagesFile: "assets\isl\Persian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "arabic"; MessagesFile: "compiler:Languages\Arabic.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "urdu"; MessagesFile: "assets\isl\Urdu.isl"
+Name: "hindi"; MessagesFile: "assets\isl\Hindi.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -102,53 +105,27 @@ Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\video\shell\VideoCu
 Root: HKCU; Subkey: "Software\SimpleVideoCutter"; Flags: uninsdeletekey
 
 [Code]
-var
-  AppLangPage: TInputOptionWizardPage;
-
-procedure InitializeWizard;
+function MapSetupLangToCode(): String;
 begin
-  AppLangPage := CreateInputOptionPage(
-    wpWelcome,
-    'Select Application Language',
-    'Choose the default interface language for Simple Video Cutter',
-    'You can change this language anytime inside the application:',
-    True,
-    False
-  );
-  AppLangPage.Add('Persian (Farsi)');
-  AppLangPage.Add('English');
-  AppLangPage.Add('Arabic');
-  AppLangPage.Add('Russian');
-  AppLangPage.Add('Urdu');
-  AppLangPage.Add('Hindi');
-
-  if ActiveLanguage = 'arabic' then
-    AppLangPage.SelectedValueIndex := 2
+  if ActiveLanguage = 'persian' then
+    Result := 'fa'
+  else if ActiveLanguage = 'arabic' then
+    Result := 'ar'
   else if ActiveLanguage = 'russian' then
-    AppLangPage.SelectedValueIndex := 3
+    Result := 'ru'
+  else if ActiveLanguage = 'urdu' then
+    Result := 'ur'
+  else if ActiveLanguage = 'hindi' then
+    Result := 'hi'
   else
-    AppLangPage.SelectedValueIndex := 0;
-end;
-
-function GetSelectedAppLangCode(): String;
-begin
-  case AppLangPage.SelectedValueIndex of
-    0: Result := 'fa';
-    1: Result := 'en';
-    2: Result := 'ar';
-    3: Result := 'ru';
-    4: Result := 'ur';
-    5: Result := 'hi';
-  else
-    Result := 'fa';
-  end;
+    Result := 'en';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
-    RegWriteStringValue(HKEY_CURRENT_USER, 'Software\SimpleVideoCutter', 'Language', GetSelectedAppLangCode());
+    RegWriteStringValue(HKEY_CURRENT_USER, 'Software\SimpleVideoCutter', 'Language', MapSetupLangToCode());
   end;
 end;
 

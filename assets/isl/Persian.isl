@@ -1,0 +1,51 @@
+; *** Inno Setup Persian (Farsi) Messages ***
+[LangOptions]
+LanguageName=فارسی
+LanguageID=$0429
+LanguageCodePage=0
+RightToLeft=yes
+
+[Messages]
+SetupAppTitle=نصب
+SetupWindowTitle=نصب - %1
+UninstallAppTitle=حذف برنامه
+UninstallAppFullTitle=حذف %1
+InformationTitle=اطلاعات
+ConfirmTitle=تایید
+ErrorTitle=خطا
+SetupLdrStartupMessage=این برنامه %1 را نصب خواهد کرد. آیا مایل به ادامه هستید؟
+ExitSetupTitle=خروج از نصب
+ExitSetupMessage=نصب کامل نشده است. در صورت خروج، برنامه نصب نخواهد شد.%n%nآیا از نصب خارج می‌شوید؟
+ButtonBack=< قبلی
+ButtonNext=بعدی >
+ButtonInstall=نصب
+ButtonOK=تایید
+ButtonCancel=انصراف
+ButtonYes=بله
+ButtonYesToAll=بله برای همه
+ButtonNo=خیر
+ButtonNoToAll=خیر برای همه
+ButtonFinish=پایان
+ButtonBrowse=انتخاب مسیر...
+ButtonWizardBrowse=انتخاب مسیر...
+ButtonNewFolder=پوشه جدید
+SelectLanguageTitle=انتخاب زبان نصب
+SelectLanguageLabel=زبان مورد نظر برای نصب و اجرای برنامه را انتخاب کنید:
+ClickNext=برای ادامه روی بعدی کلیک کنید یا برای خروج انصراف را بزنید.
+WelcomeLabel1=به برنامه نصب [name] خوش آمدید
+WelcomeLabel2=این جادوگر نسخه [name/ver] را روی سیستم شما نصب می‌کند.%n%nتوصیه می‌شود پیش از ادامه سایر برنامه‌ها را ببندید.
+SelectTasksLabel2=وظایف اضافی را که مایلید هنگام نصب [name] انجام شود انتخاب کنید و سپس بعدی را بزنید:
+SelectTasksDesc=چه وظایف اضافی باید انجام شود؟
+AdditionalIcons=آیکون‌های اضافی:
+CreateDesktopIcon=ایجاد میانبر روی دسکتاپ
+InstallingLabel=لطفاً تا پایان نصب [name] صبر کنید.
+StatusExtractingFiles=در حال استخراج فایل‌ها...
+StatusCreateIcons=در حال ایجاد میانبرها...
+StatusCreateIniEntries=در حال ثبت تنظیمات...
+StatusCreateRegistryEntries=در حال ثبت در رجیستری ویندوز...
+StatusRunProgram=در حال تکمیل نصب...
+FinishedHeadingLabel=نصب [name] با موفقیت تکمیل شد
+FinishedLabelNoIcons=نصب [name] روی سیستم شما به پایان رسید.
+FinishedLabel=نصب [name] با موفقیت انجام شد. می‌توانید برنامه را از طریق آیکون‌های ایجادشده اجرا کنید.
+ClickFinish=برای خروج از برنامه نصب روی پایان کلیک کنید.
+RunEntryExec=اجرای %1
